@@ -260,6 +260,86 @@ func TestClaudeExecutor_parseStream(t *testing.T) {
 	}
 }
 
+func TestClaudeExecutor_parseStream_separatesCompleteMessages(t *testing.T) {
+	assistant := func(text string) string {
+		return fmt.Sprintf(`{"type":"assistant","message":{"content":[{"type":"text","text":%q}]}}`, text)
+	}
+	delta := func(text string) string {
+		return fmt.Sprintf(`{"type":"content_block_delta","delta":{"type":"text_delta","text":%q}}`, text)
+	}
+	const toolUse = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tool-1","name":"Read","input":{}}]}}`
+
+	tests := []struct {
+		name       string
+		events     []string
+		wantOutput string
+		wantChunks []string
+	}{
+		{
+			// the shape of a real report session: two narration messages, each followed by
+			// tool calls, then the report. none of the three texts ends with a newline.
+			name: "narration before a report heading",
+			events: []string{
+				assistant("Reading the changes before I write the report."), toolUse,
+				assistant("Pulling the last dispositions, then writing the report."), toolUse,
+				assistant("# Report: worker remote update\n\n## Summary\ndone"),
+			},
+			wantOutput: "Reading the changes before I write the report.\n" +
+				"Pulling the last dispositions, then writing the report.\n" +
+				"# Report: worker remote update\n\n## Summary\ndone",
+			wantChunks: []string{
+				"Reading the changes before I write the report.",
+				"Pulling the last dispositions, then writing the report.",
+				"# Report: worker remote update\n\n## Summary\ndone",
+			},
+		},
+		{
+			name:       "message already ending with a newline gets no blank line",
+			events:     []string{assistant("first\n"), assistant("second")},
+			wantOutput: "first\nsecond",
+			wantChunks: []string{"first\n", "second"},
+		},
+		{
+			name:       "delta chunks of one message stay joined",
+			events:     []string{delta("Hel"), delta("lo wor"), delta("ld")},
+			wantOutput: "Hello world",
+			wantChunks: []string{"Hel", "lo wor", "ld"},
+		},
+		{
+			name:       "message after deltas starts on its own line",
+			events:     []string{delta("stream"), delta("ed"), assistant("complete")},
+			wantOutput: "streamed\ncomplete",
+			wantChunks: []string{"stream", "ed", "complete"},
+		},
+		{
+			name:       "deltas after a message start on their own line",
+			events:     []string{assistant("complete"), delta("stream"), delta("ed")},
+			wantOutput: "complete\nstreamed",
+			wantChunks: []string{"complete", "stream", "ed"},
+		},
+		{
+			name:       "object result after a message starts on its own line",
+			events:     []string{assistant("complete"), `{"type":"result","result":{"output":"final"}}`},
+			wantOutput: "complete\nfinal",
+			wantChunks: []string{"complete", "final"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var chunks []string
+			e := &ClaudeExecutor{OutputHandler: func(text string) { chunks = append(chunks, text) }}
+			result := e.parseStream(context.Background(), strings.NewReader(strings.Join(tc.events, "\n")), func() {})
+
+			require.NoError(t, result.Error)
+			assert.Equal(t, tc.wantOutput, result.Output)
+			// the separator belongs to the accumulated output only: the handler prints
+			// every chunk on lines of its own already.
+			assert.Equal(t, tc.wantChunks, chunks)
+		})
+	}
+}
+
 func TestClaudeExecutor_parseStream_usage(t *testing.T) {
 	cost := 0.4213
 	tests := []struct {
@@ -653,7 +733,7 @@ func TestClaudeExecutor_parseStream_nilCommandTimingHandlerPreservesOutput(t *te
 	result := e.parseStream(context.Background(), strings.NewReader(input), func() {})
 
 	require.NoError(t, result.Error)
-	assert.Equal(t, "beforeafter", result.Output)
+	assert.Equal(t, "before\nafter", result.Output)
 }
 
 func TestClaudeExecutor_parseStream_nonBashInputShapePreservesTextAndSignal(t *testing.T) {
@@ -738,7 +818,7 @@ func TestClaudeExecutor_parseStream_surfacesSubagentProgress(t *testing.T) {
 	result := e.parseStream(context.Background(), strings.NewReader(input), func() {})
 
 	// accumulated output holds only the model's own text, not the heartbeat lines
-	assert.Equal(t, "launchingagentsfinishedreply", strings.ReplaceAll(result.Output, " ", ""))
+	assert.Equal(t, "launching agents\nfinished reply", result.Output)
 	assert.NotContains(t, result.Output, "Running tests")
 	assert.NotContains(t, result.RecentText, "Running tests")
 	assert.Empty(t, result.DiagnosticText)

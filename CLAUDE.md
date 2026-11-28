@@ -1315,6 +1315,15 @@ block; `subagentLine` turns their `description` into an indented heartbeat sent 
 only, never into the output, recent text, or signal detection. Titles are unthrottled, per-step
 progress is limited to one line per `subagentProgressInterval` (10s).
 
+`parseStream` joins `content_block_delta` chunks as they arrive, since a wrapper streams one message
+in pieces, and starts every other text-bearing event (a complete `assistant` message, `message_stop`,
+an object `result`) on a new line of `Output`, as it does the text that follows one, unless the output
+already ends with a newline. The model ends a message without a newline, and `extractReport` needs
+`# Report:` at a line start, so a narration message before the report used to leave the heading
+mid-line and the facts-only fallback replaced the report the model had written. The separator is
+written to `Output` only: `OutputHandler` gets each chunk unchanged, because `PrintAligned` already
+prints it on lines of its own.
+
 Claude pattern classification is by provenance. `parseStream` keeps three views: full surfaced
 `Output`, a bounded `RecentText` window, and a bounded `DiagnosticText` window filled by
 `extractDiagnostic` from self-authenticating error records (`is_error`, `terminal_reason:"api_error"`,

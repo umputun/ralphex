@@ -638,6 +638,7 @@ func (e *ClaudeExecutor) parseStream(ctx context.Context, r io.Reader, idleTouch
 	}
 	var lastProgress time.Time // throttle window for subagent heartbeat lines
 	var usage *Usage           // usage of the session's result record, nil until one carries it
+	var afterComplete bool     // the last text written to output was a complete block, not a delta
 
 	err := readLines(ctx, r, func(line string) {
 		idleTouch() // reset idle timer on every line of pipe activity
@@ -693,6 +694,18 @@ func (e *ClaudeExecutor) parseStream(ctx context.Context, r io.Reader, idleTouch
 
 		text := e.extractText(&event)
 		if text != "" {
+			// only a content_block_delta continues the text before it. every other
+			// text-bearing event is a complete block, and the model ends a block without
+			// a newline, so a block written straight after another would put its first
+			// line in the middle of the previous one: a report's "# Report:" heading
+			// after a narration sentence was never found at a line start. the separator
+			// goes to the accumulated output only; the handler prints each chunk on
+			// lines of its own already.
+			complete := event.Type != "content_block_delta"
+			if (complete || afterComplete) && output.Len() > 0 && !strings.HasSuffix(output.String(), "\n") {
+				output.WriteString("\n")
+			}
+			afterComplete = complete
 			output.WriteString(text)
 			if e.OutputHandler != nil {
 				e.OutputHandler(text)
