@@ -549,8 +549,10 @@ accepted_draft_ready_fallback_path() {
 # fence_open and fence_indent, which each scan resets.
 fence_skip() {
     local line="$1"
-    local open_re='^([[:space:]]*)(`{3,}|~{3,})'
-    local close_re='^([[:space:]]*)(`{3,}|~{3,})[[:space:]]*$'
+    # [ \t] like fenceOpenPattern/fenceClosePattern: [[:space:]] would also match Unicode spaces
+    # in a UTF-8 locale, which Go does not treat as fence padding.
+    local open_re=$'^([ \t]*)(`{3,}|~{3,})'
+    local close_re=$'^([ \t]*)(`{3,}|~{3,})[ \t]*\r?$'
     local tab=$'\t'
     if [[ -z "$fence_open" ]]; then
         [[ "$line" =~ $open_re ]] || return 1
@@ -586,6 +588,10 @@ task_complete_fallback() {
     local in_task=0
     local has_tasks=0
     local saw_title=0
+    # mirror pkg/plan sectionHeaderPattern: [[:space:]] would also match Unicode spaces in a UTF-8
+    # locale, which Go rejects; \r? because read keeps the CR that Go's scanner strips.
+    local re_h2=$'^##([ \t]|\r?$)'
+    local re_h1=$'^#([ \t]|\r?$)'
     fence_open=""; fence_indent=0
     while IFS= read -r line || [[ -n "$line" ]]; do
         fence_skip "$line" && continue
@@ -600,11 +606,11 @@ task_complete_fallback() {
             continue
         fi
         # mirror pkg/plan.ParsePlan: only h2 or h1-after-title close the task section.
-        if [[ "$line" =~ ^##[[:space:]] && ! "$line" =~ ^###[[:space:]] ]]; then
+        if [[ "$line" =~ $re_h2 ]]; then
             in_task=0
             continue
         fi
-        if [[ "$saw_title" == "1" && "$line" =~ ^#[[:space:]] ]]; then
+        if [[ "$saw_title" == "1" && "$line" =~ $re_h1 ]]; then
             in_task=0
             continue
         fi
