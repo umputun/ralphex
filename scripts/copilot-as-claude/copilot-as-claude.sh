@@ -549,8 +549,10 @@ accepted_draft_ready_fallback_path() {
 # fence_open and fence_indent, which each scan resets.
 fence_skip() {
     local line="$1"
-    local open_re='^([[:space:]]*)(`{3,}|~{3,})'
-    local close_re='^([[:space:]]*)(`{3,}|~{3,})[[:space:]]*$'
+    # [ \t] like fenceOpenPattern/fenceClosePattern: [[:space:]] would also match Unicode spaces
+    # in a UTF-8 locale, which Go does not treat as fence padding.
+    local open_re=$'^([ \t]*)(`{3,}|~{3,})'
+    local close_re=$'^([ \t]*)(`{3,}|~{3,})[ \t]*\r?$'
     local tab=$'\t'
     if [[ -z "$fence_open" ]]; then
         [[ "$line" =~ $open_re ]] || return 1

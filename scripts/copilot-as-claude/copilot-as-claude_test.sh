@@ -1372,13 +1372,15 @@ printf '# Plan\n\n- [x] real done\n\n~~~\n- [ ] example item\n~~~\n' > "$fence_d
 printf '# Plan\n\n### Task 1: Docs\n```\n- [ ] example item\n```\n- [ ] real todo\n' > "$fence_dir/open-after-fence.md"
 printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\n```markdown\n10. Run it:\n\n     ```bash\n     make test\n     ```\n```\n\n### Task 2: Ship\n- [ ] real todo\n' > "$fence_dir/open-after-deeper-inner-fence.md"
 printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\n\t```\n\t- [ ] example item\n     ```\n\n### Task 2: Ship\n- [ ] real todo\n' > "$fence_dir/open-after-tab-opener-fence.md"
+printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\n```\n- [ ] example item\n```\xc2\xa0\n- [ ] still inside the fence\n' > "$fence_dir/synth-nbsp-padded-closer.md"
+printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\xc2\xa0```\n- [ ] real todo\n\xc2\xa0```\n' > "$fence_dir/open-after-nbsp-indented-opener.md"
 
 for fence_plan in "$fence_dir"/*.md; do
     reset_captures
     fence_prompt="Read the plan file at $fence_plan. Find the FIRST Task section.
 When all tasks are done emit <<<RALPHEX:ALL_TASKS_DONE>>>
 If task fails emit <<<RALPHEX:TASK_FAILED>>>"
-    output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/task_no_signal_events.jsonl" \
+    output=$(LC_ALL=C.UTF-8 MOCK_STDOUT_FILE="$TMPDIR_TEST/task_no_signal_events.jsonl" \
         run_wrapper bash "$WRAPPER" -p "$fence_prompt" 2>/dev/null)
     fallback_text=$(echo "$output" | jq -r 'select(.type=="content_block_delta") | .delta.text')
     synthesized=0
@@ -1429,15 +1431,19 @@ fi
 
 echo "test: task fallback does not treat a non-ASCII space after hashes as a heading"
 
-for sep_name in nbsp ideographic; do
-    case "$sep_name" in
-        nbsp) sep=$'\xc2\xa0' ;;
-        ideographic) sep=$'\xe3\x80\x80' ;;
+for sep_case in h2-nbsp h2-ideographic h1-nbsp h1-ideographic; do
+    case "$sep_case" in
+        *-nbsp) sep=$'\xc2\xa0' ;;
+        *-ideographic) sep=$'\xe3\x80\x80' ;;
+    esac
+    case "$sep_case" in
+        h2-*) hashes='##' ;;
+        h1-*) hashes='#' ;;
     esac
     reset_captures
-    plan_file_unicode="$TMPDIR_TEST/plan-unicode-$sep_name.md"
-    printf '# Fix bugs\n\n### Task 1: Fix the widget\n- [x] Refactor widget module\n\n##%sNotes\n- [ ] Add unit tests\n' \
-        "$sep" > "$plan_file_unicode"
+    plan_file_unicode="$TMPDIR_TEST/plan-unicode-$sep_case.md"
+    printf '# Fix bugs\n\n### Task 1: Fix the widget\n- [x] Refactor widget module\n\n%s%sNotes\n- [ ] Add unit tests\n' \
+        "$hashes" "$sep" > "$plan_file_unicode"
 
     task_prompt_unicode="Read the plan file at $plan_file_unicode. Find the FIRST Task section.
 When all tasks are done emit <<<RALPHEX:ALL_TASKS_DONE>>>
@@ -1448,19 +1454,20 @@ If task fails emit <<<RALPHEX:TASK_FAILED>>>"
 
     fallback_text=$(echo "$output" | jq -r 'select(.type=="content_block_delta" and .delta.text != "") | .delta.text')
     if echo "$fallback_text" | grep -q '<<<RALPHEX:ALL_TASKS_DONE>>>'; then
-        fail "wrapper should keep the task open after ## followed by $sep_name" "text: $fallback_text"
+        fail "wrapper should keep the task open after a non-ASCII space heading ($sep_case)" "text: $fallback_text"
     else
-        pass "wrapper keeps the task open after ## followed by $sep_name"
+        pass "wrapper keeps the task open after a non-ASCII space heading ($sep_case)"
     fi
 done
 
 echo "test: task fallback closes the task on a bare heading"
 
-for bare_case in h2-lf h1-lf h2-crlf; do
+for bare_case in h2-lf h1-lf h2-crlf h1-crlf; do
     case "$bare_case" in
         h2-lf) bare_plan=$'# Fix bugs\n\n### Task 1: Fix the widget\n- [x] Refactor widget module\n\n##\n- [ ] Outside the task\n' ;;
         h1-lf) bare_plan=$'# Fix bugs\n\n### Task 1: Fix the widget\n- [x] Refactor widget module\n\n#\n- [ ] Outside the task\n' ;;
         h2-crlf) bare_plan=$'# Fix bugs\r\n\r\n### Task 1: Fix the widget\r\n- [x] Refactor widget module\r\n\r\n##\r\n- [ ] Outside the task\r\n' ;;
+        h1-crlf) bare_plan=$'# Fix bugs\r\n\r\n### Task 1: Fix the widget\r\n- [x] Refactor widget module\r\n\r\n#\r\n- [ ] Outside the task\r\n' ;;
     esac
     reset_captures
     plan_file_bare="$TMPDIR_TEST/plan-bare-$bare_case.md"
