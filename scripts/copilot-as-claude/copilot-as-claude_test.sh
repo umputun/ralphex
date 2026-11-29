@@ -1427,6 +1427,60 @@ else
     pass "wrapper keeps subsection checkboxes actionable for fallback completion checks"
 fi
 
+echo "test: task fallback does not treat a non-ASCII space after hashes as a heading"
+
+for sep_name in nbsp ideographic; do
+    case "$sep_name" in
+        nbsp) sep=$'\xc2\xa0' ;;
+        ideographic) sep=$'\xe3\x80\x80' ;;
+    esac
+    reset_captures
+    plan_file_unicode="$TMPDIR_TEST/plan-unicode-$sep_name.md"
+    printf '# Fix bugs\n\n### Task 1: Fix the widget\n- [x] Refactor widget module\n\n##%sNotes\n- [ ] Add unit tests\n' \
+        "$sep" > "$plan_file_unicode"
+
+    task_prompt_unicode="Read the plan file at $plan_file_unicode. Find the FIRST Task section.
+When all tasks are done emit <<<RALPHEX:ALL_TASKS_DONE>>>
+If task fails emit <<<RALPHEX:TASK_FAILED>>>"
+
+    output=$(LC_ALL=C.UTF-8 MOCK_STDOUT_FILE="$TMPDIR_TEST/task_no_signal_events.jsonl" \
+        run_wrapper bash "$WRAPPER" -p "$task_prompt_unicode" 2>/dev/null)
+
+    fallback_text=$(echo "$output" | jq -r 'select(.type=="content_block_delta" and .delta.text != "") | .delta.text')
+    if echo "$fallback_text" | grep -q '<<<RALPHEX:ALL_TASKS_DONE>>>'; then
+        fail "wrapper should keep the task open after ## followed by $sep_name" "text: $fallback_text"
+    else
+        pass "wrapper keeps the task open after ## followed by $sep_name"
+    fi
+done
+
+echo "test: task fallback closes the task on a bare heading"
+
+for bare_case in h2-lf h1-lf h2-crlf; do
+    case "$bare_case" in
+        h2-lf) bare_plan=$'# Fix bugs\n\n### Task 1: Fix the widget\n- [x] Refactor widget module\n\n##\n- [ ] Outside the task\n' ;;
+        h1-lf) bare_plan=$'# Fix bugs\n\n### Task 1: Fix the widget\n- [x] Refactor widget module\n\n#\n- [ ] Outside the task\n' ;;
+        h2-crlf) bare_plan=$'# Fix bugs\r\n\r\n### Task 1: Fix the widget\r\n- [x] Refactor widget module\r\n\r\n##\r\n- [ ] Outside the task\r\n' ;;
+    esac
+    reset_captures
+    plan_file_bare="$TMPDIR_TEST/plan-bare-$bare_case.md"
+    printf '%s' "$bare_plan" > "$plan_file_bare"
+
+    task_prompt_bare="Read the plan file at $plan_file_bare. Find the FIRST Task section.
+When all tasks are done emit <<<RALPHEX:ALL_TASKS_DONE>>>
+If task fails emit <<<RALPHEX:TASK_FAILED>>>"
+
+    output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/task_no_signal_events.jsonl" \
+        run_wrapper bash "$WRAPPER" -p "$task_prompt_bare" 2>/dev/null)
+
+    fallback_text=$(echo "$output" | jq -r 'select(.type=="content_block_delta" and .delta.text != "") | .delta.text')
+    if echo "$fallback_text" | grep -q '<<<RALPHEX:ALL_TASKS_DONE>>>'; then
+        pass "wrapper closes the task on a bare heading ($bare_case)"
+    else
+        fail "wrapper should close the task on a bare heading ($bare_case)" "text: $fallback_text"
+    fi
+done
+
 echo ""
 echo "results: $passed passed, $failed failed, $total total"
 
