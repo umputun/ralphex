@@ -130,7 +130,7 @@ assert_contains \
     "top-level README documents Copilot plan-mode behavior"
 assert_contains \
     "$REPO_ROOT/README.md" \
-    "The included Codex and Copilot wrappers require \`jq\` on \`PATH\` for JSON translation." \
+    "The included Codex, Copilot, and pi wrappers require \`jq\` on \`PATH\` for JSON translation." \
     "top-level README documents jq requirement for included wrappers"
 assert_contains \
     "$REPO_ROOT/README.md" \
