@@ -201,6 +201,19 @@ Just some text, no checkboxes.
 		assert.Equal(t, "done", p.Tasks[0].Checkboxes[0].Text)
 	})
 
+	t.Run("does not close task on hash-prefixed text", func(t *testing.T) {
+		for _, line := range []string{"#123 tracks this change.", "##builds has the build logs."} {
+			t.Run(line, func(t *testing.T) {
+				content := "# Plan\n\n### Task 1: First\n\n- [x] done\n\n" + line + "\n\n- [ ] follow-up\n"
+				p, err := plan.ParsePlan(content)
+				require.NoError(t, err)
+				require.Len(t, p.Tasks, 1)
+				assert.Equal(t, plan.TaskStatusActive, p.Tasks[0].Status)
+				assert.Contains(t, p.Tasks[0].Checkboxes, plan.Checkbox{Text: "follow-up"})
+			})
+		}
+	})
+
 	t.Run("does not close task on #### subsection under task", func(t *testing.T) {
 		content := `# Plan
 
