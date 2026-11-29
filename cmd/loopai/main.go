@@ -4004,10 +4004,13 @@ func runConfiguredStandaloneCommand(ctx context.Context, o opts, cfg *config.Con
 // loopai-t3 skill's check.
 var passThroughValue = regexp.MustCompile(`^[A-Za-z0-9._:,+-]+$`)
 
-// validatePassThroughValues checks the three flags a launcher may forward to a run: every value
-// must match passThroughValue, and both model specs need a claude or codex provider prefix.
-// label prefixes each error.
+// validatePassThroughValues checks the four flags a launcher may forward to a run: every model
+// and reviewer value must match passThroughValue, both model specs need a claude or codex provider
+// prefix, and a finalize value must be one of its modes. label prefixes each error.
 func validatePassThroughValues(label string, o opts) error {
+	if o.Finalize != "" && !config.IsValidFinalizeMode(o.Finalize) {
+		return fmt.Errorf("%s: invalid --finalize value %q (none, sync, pr, or merge)", label, o.Finalize)
+	}
 	for _, value := range []struct{ flag, value string }{
 		{"--task-model", o.TaskModel}, {"--review-model", o.ReviewModel}, {"--external-reviewers", o.ExternalReviewers},
 	} {

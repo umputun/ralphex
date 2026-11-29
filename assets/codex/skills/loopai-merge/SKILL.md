@@ -12,7 +12,7 @@ Read the report, predict conflicts read-only, and present the close-out choice. 
 Run this first and read the printed line:
 
 ```bash
-expected=4
+expected=5
 if ! command -v loopai >/dev/null 2>&1; then
   actual=missing
 else

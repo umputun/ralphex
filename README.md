@@ -148,11 +148,11 @@ The plugin provides eleven skills:
   conflicts, and asks before merging the plan or opening a pull request
 - `loopai:loopai-orca` launches a plan inside an Orca-managed worktree and
   terminal tab with `--orca`, so the run appears as an Orca card with live status;
-  it forwards `--task-model`, `--review-model`, and `--external-reviewers`
+  it forwards `--task-model`, `--review-model`, `--external-reviewers`, and `--finalize`
   when given
 - `loopai:loopai-t3` starts a plan from a T3 Code thread as a detached run, shown either in a
   terminal tab of that thread with a status title prefix such as `[task 3/7]` or in a new loopai thread that shows
-  Working until the run ends. It forwards the same three flags
+  Working until the run ends. It forwards the same four flags
 - `loopai:loopai-plan` creates an executable implementation plan
 - `loopai:loopai-brainstorm` designs a feature interactively, then hands the
   approved design to `loopai:loopai-plan`
@@ -187,7 +187,7 @@ clean merge and performs its usual cleanup. It never merges the plan branch into
 
 Every plan-executing launch (full and tasks-only runs, a `--plan` session that continues into
 execution, and every attempt of a detached run) records its effective `--task-model`, `--review-model`, and
-`--external-reviewers` flags and its launcher (`orca`, `t3-terminal`, `t3-thread`, or `cli`) in
+`--external-reviewers` flags, a `--finalize` mode given as a flag, and its launcher (`orca`, `t3-terminal`, `t3-thread`, or `cli`) in
 `~/.config/loopai/launch-history` (or under `LOOPAI_CONFIG_DIR`). The file keeps the ten newest
 distinct flag combinations, holds flag strings only, and recording never fails or changes a run.
 `loopai:loopai-plan`, `loopai:loopai-orca`, and `loopai:loopai-t3` offer the newest three
@@ -195,7 +195,10 @@ combinations as ready-made choices, so a model typed once becomes an option on t
 `loopai:loopai-plan` opens its launch question with "Run as last time", which names the launcher,
 the T3 Code mode, and the flags of your most recent Orca or T3 Code launch and starts it without
 further questions; "Choose launcher and flags" leads to the full choice (Orca, T3 Code, implement
-here), where the launcher of that last launch is recommended. A plain terminal (`cli`) run does not
+here), where the launcher of that last launch is recommended. Every Orca or T3 Code launch that is not
+a replay also asks what to do with the plan branch after a successful run (open a pull request, open
+and merge it, only sync with the base, or leave the branch) and passes the answer as `--finalize`,
+so "Run as last time" repeats it; see [Finalize](#finalize). A plain terminal (`cli`) run does not
 change either. The launcher comes from the run's effective `orca` setting, so `orca = true` in
 config records a terminal run as `orca`, while a detached run records `t3-terminal` when started
 from a terminal tab in an existing T3 Code thread, `t3-thread` when a loopai thread of its own

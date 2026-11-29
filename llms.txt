@@ -43,18 +43,20 @@ The plugin provides `loopai:loopai`, `loopai:loopai-merge`, `loopai:loopai-orca`
 engine. `loopai:loopai-orca` creates an Orca-managed worktree from the current
 branch through the `orca` CLI, copies the plan and untracked `.loopai/` overrides
 into it, and launches `loopai --orca <plan>` in an Orca terminal tab, forwarding
-only `--task-model`, `--review-model`, and `--external-reviewers`;
+only `--task-model`, `--review-model`, `--external-reviewers`, and `--finalize`;
 when `orca` is installed, `loopai:loopai-plan` prints that invocation with flags
 derived from the effective config and offers to run it. `loopai:loopai-t3` starts a plan
-from a T3 Code thread as a detached run with the same three flags and asks for the mode: a terminal
+from a T3 Code thread as a detached run with the same four flags and asks for the mode: a terminal
 tab in this thread (`loopai --detach --t3-thread`, with a least-privilege 3-day token minted inline
 from T3 Code's own CLI) or a new thread on the loopai provider (`t3_thread_launch`), which shows
 Working for the whole run. `loopai:loopai-plan` offers it when the T3 Code tools are present.
-Every plan-executing launch records its effective three flags and launcher (`orca`, `t3-terminal`,
+Every plan-executing launch records its effective three model flags, a `--finalize` mode given as a flag, and launcher (`orca`, `t3-terminal`,
 `t3-thread`, or `cli`) in `<global config>/launch-history`, ten newest distinct combinations, flag
 strings only; `loopai:loopai-plan`, `loopai:loopai-orca`, and `loopai:loopai-t3` offer the newest
 three as choices, and `loopai:loopai-plan` opens with "Run as last time" (last launcher, T3 mode, and
-flags, no further questions) before "Choose launcher and flags". Delete the file to clear it.
+flags, no further questions) before "Choose launcher and flags". Any other Orca or T3 Code launch
+from `loopai:loopai-plan` asks the close-out (pull request, pull request and merge, sync only, or leave
+the branch) and passes it as `--finalize <mode>`, which the next "Run as last time" repeats. Delete the file to clear it.
 `loopai:loopai-grill` critiques an existing plan with Claude and Codex, and `loopai:loopai-plan`
 offers it as "Grill the plan first" before the launch choice;
 its `compare` mode generates, judges, and synthesizes competing plans. Manually invoke

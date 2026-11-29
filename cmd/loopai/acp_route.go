@@ -25,7 +25,7 @@ const acpAttachLockWait = 2 * time.Second
 const acpResumeText = "resume"
 
 // acpPlanFlags are the options a plan message may carry after the plan, each taking a value.
-var acpPlanFlags = []string{"--task-model", "--review-model", "--external-reviewers"}
+var acpPlanFlags = []string{"--task-model", "--review-model", "--external-reviewers", "--finalize"}
 
 // acpTurn is one prompt of a loopai thread's session, routed to the run it shows.
 type acpTurn struct {
@@ -374,7 +374,7 @@ func acpCandidatesReply(candidates []runs.Run) string {
 
 // acpUsageReply answers a plan message whose flags cannot start a run.
 func acpUsageReply(err error) string {
-	return fmt.Sprintf("loopai cannot start a run from this message: %v.\n\nSend the plan path, optionally with model "+
+	return fmt.Sprintf("loopai cannot start a run from this message: %v.\n\nSend the plan path, optionally with "+
 		"flags:\n\n    %s", err, acpPromptUsage)
 }
 
@@ -389,10 +389,10 @@ func acpPlanToken(tok string) bool {
 	return !strings.HasPrefix(tok, "-") && strings.HasSuffix(strings.ToLower(tok), ".md")
 }
 
-// parseACPPlanMessage returns the arguments of the run a plan message asks for: each model flag it
+// parseACPPlanMessage returns the arguments of the run a plan message asks for: each flag it
 // carries, as --flag=value in the message's order, then the plan. The message names exactly one plan,
-// first, followed only by --task-model, --review-model, and --external-reviewers, each at most once, in
-// its --flag value or --flag=value form, with a value validatePassThroughValues accepts.
+// first, followed only by --task-model, --review-model, --external-reviewers, and --finalize, each at
+// most once, in its --flag value or --flag=value form, with a value validatePassThroughValues accepts.
 func parseACPPlanMessage(text string) ([]string, error) {
 	fields := strings.Fields(text)
 	if len(fields) == 0 || !acpPlanToken(fields[0]) {
@@ -404,7 +404,7 @@ func parseACPPlanMessage(text string) ([]string, error) {
 	}
 	var o opts
 	values := map[string]*string{"--task-model": &o.TaskModel, "--review-model": &o.ReviewModel,
-		"--external-reviewers": &o.ExternalReviewers}
+		"--external-reviewers": &o.ExternalReviewers, "--finalize": &o.Finalize}
 	var args []string
 	for i := 1; i < len(fields); i++ {
 		name, value, inline := strings.Cut(fields[i], "=")

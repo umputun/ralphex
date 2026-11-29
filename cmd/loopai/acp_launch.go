@@ -35,7 +35,7 @@ type acpLaunch struct {
 	cwd        string            // the session cwd, where the launcher runs
 	threadID   string            // the thread's T3 id; "" when the provider could not look it up
 	sessionID  string            // the ACP session
-	args       []string          // the run's arguments: the model flags and the plan
+	args       []string          // the run's arguments: the pass-through flags and the plan
 	envOptions map[string]string // the option variables a relaunch restores; nil for a new run
 }
 

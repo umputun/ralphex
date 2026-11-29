@@ -11,7 +11,7 @@ Create an implementation plan in `docs/plans/YYYYMMDD-<task-name>.md` with inter
 Run this first and read the printed line:
 
 ```bash
-expected=4
+expected=5
 if ! command -v loopai >/dev/null 2>&1; then
   actual=missing
 else
@@ -332,6 +332,8 @@ After creating the file, detect Orca and T3 Code and build the launch lines befo
    Set `key` before each call (`key=task_model; cfgval`): the helper reads the key from that variable and takes no positional argument, because Claude Code replaces a `$` followed by a digit in this skill's text with the words of the skill's arguments.
 
    Map: `task_model` → `--task-model <value>`; `review_model` → `--review-model <value>`; `external_reviewers` → `--external-reviewers <value>`. Skip a key with no value. Skip a value that does not match `^[A-Za-z0-9._:,+-]+$` (the `loopai-orca` and `loopai-t3` skills reject it) and name the skipped key in the message. Join the results with single spaces into `FLAGS`.
+
+   Read `FINALIZE_CFG` the same way (`key=finalize; cfgval`) and keep it only when it is `none`, `sync`, `pr`, or `merge`. It never enters `FLAGS`; the close-out question below uses it.
 3. **Read `HISTORY`, `LAST_LAUNCHER`, and `LAST_FLAGS` from the launch history.** loopai itself writes `${LOOPAI_CONFIG_DIR:-$HOME/.config/loopai}/launch-history` on every plan-executing launch: one line per launch, newest first, `<UTC time>\t<launcher>\t<flags>`, where the launcher is `orca`, `t3-terminal` (a T3 Code terminal tab in an existing thread), `t3-thread` (a loopai thread of its own), `t3` (either T3 Code mode, written by older loopai builds), or `cli`. The file holds flag strings only, never tokens or paths. Read it only; never write to it.
 
    ```bash
@@ -341,20 +343,23 @@ After creating the file, detect Orca and T3 Code and build the launch lines befo
        n = split(s, t, " ")
        if (n == 0 || n % 2) return 0
        for (i = 1; i <= n; i += 2) {
-         if (t[i] !~ /^--(task-model|review-model|external-reviewers)$/ || seen[t[i]]++) return 0
+         if (t[i] !~ /^--(task-model|review-model|external-reviewers|finalize)$/ || seen[t[i]]++) return 0
+         if (t[i] == "--finalize") { if (t[i+1] !~ /^(none|sync|pr|merge)$/) return 0; continue }
          if (t[i+1] !~ /^[A-Za-z0-9._:,+-]+$/) return 0
          if (t[i] != "--external-reviewers" && t[i+1] !~ /^(claude|codex)(:|$)/) return 0
        }
        return 1
      }
-     $(2) ~ /^(orca|t3-terminal|t3-thread|t3|cli)$/ && ok($(3)) && !dup[$(3)]++ { print $(3); if (++k == 3) exit }
+     function models(s) { sub(/ --finalize [a-z]+/, "", s); sub(/^--finalize [a-z]+ ?/, "", s); return s }
+     $(2) ~ /^(orca|t3-terminal|t3-thread|t3|cli)$/ && ok($(3)) && !dup[models($(3))]++ { print $(3); if (++k == 3) exit }
    ' "$HIST" 2>/dev/null)
    LAST=$(awk -F'\t' '
      function ok(s,   n, t, i, seen) {
        n = split(s, t, " ")
        if (n == 0 || n % 2) return 0
        for (i = 1; i <= n; i += 2) {
-         if (t[i] !~ /^--(task-model|review-model|external-reviewers)$/ || seen[t[i]]++) return 0
+         if (t[i] !~ /^--(task-model|review-model|external-reviewers|finalize)$/ || seen[t[i]]++) return 0
+         if (t[i] == "--finalize") { if (t[i+1] !~ /^(none|sync|pr|merge)$/) return 0; continue }
          if (t[i+1] !~ /^[A-Za-z0-9._:,+-]+$/) return 0
          if (t[i] != "--external-reviewers" && t[i+1] !~ /^(claude|codex)(:|$)/) return 0
        }
@@ -366,7 +371,7 @@ After creating the file, detect Orca and T3 Code and build the launch lines befo
    LAST_FLAGS=$(printf '%s' "$LAST" | cut -f2)
    ```
 
-   `HISTORY` holds up to three distinct flag strings, newest first, one per line. A line the skill cannot validate is skipped, never offered: an unknown launcher, a token other than `--task-model`, `--review-model`, or `--external-reviewers` (or one given twice), a value outside `^[A-Za-z0-9._:,+-]+$`, or a model spec without the `claude`/`codex` provider. A line with no flags is not listed; the "No flags" option below covers it. `LAST_LAUNCHER` and `LAST_FLAGS` come from the newest line whose launcher is `orca`, `t3-terminal`, `t3-thread`, or `t3` and whose flags are empty or pass that same validation: a `cli` run never changes them, and a line that cannot be replayed is skipped. A missing, unreadable, or empty file yields all three empty, and everything below behaves as it would without history.
+   `HISTORY` holds up to three flag strings, newest first, one per line, distinct in their model and reviewer flags: of two launches that differ only in `--finalize`, the newer one is listed. A line the skill cannot validate is skipped, never offered: an unknown launcher, a token other than `--task-model`, `--review-model`, `--external-reviewers`, or `--finalize` (or one given twice), a value outside `^[A-Za-z0-9._:,+-]+$`, a model spec without the `claude`/`codex` provider, or a `--finalize` value other than `none`, `sync`, `pr`, or `merge`. A line with no flags is not listed; the "No flags" option below covers it. `LAST_LAUNCHER` and `LAST_FLAGS` come from the newest line whose launcher is `orca`, `t3-terminal`, `t3-thread`, or `t3` and whose flags are empty or pass that same validation: a `cli` run never changes them, and a line that cannot be replayed is skipped. A missing, unreadable, or empty file yields all three empty, and everything below behaves as it would without history.
 
    **The last launch is replayable** when `LAST_LAUNCHER` is `orca` with Orca available, or `t3-terminal`, `t3-thread`, or `t3` with T3 Code available. Its summary `<LAST>` is "Orca", "T3 Code, terminal in this thread", "T3 Code, new loopai thread", or "T3 Code" (for `t3`, whose mode was not recorded), followed by `LAST_FLAGS` in backticks, or by "no flags" when it is empty.
 
@@ -383,14 +388,14 @@ Run in T3 Code:
 When `FLAGS` is empty, add one line: "No `task_model`/`review_model`/`external_reviewers` set in `.loopai/config`, so the run uses loopai defaults — append `--task-model`, `--review-model`, `--external-reviewers` to the line above or set those keys in `.loopai/config`." When the last launch is replayable, add: "Last launch: <LAST>". When `HISTORY` is non-empty, add: "Recent flag combinations from earlier launches are offered once you pick a launcher."
 
 **When the last launch is replayable**, use AskUserQuestion — "How do you want to proceed?" — with the options below, always in this order:
-- "Run as last time: <LAST>" (Recommended): launch with `LAST_FLAGS` exactly, without asking the flags: for `orca`, invoke the `loopai-orca` skill with the plan path followed by `LAST_FLAGS`; for the T3 launchers, invoke the `loopai-t3` skill with the plan path followed by `LAST_FLAGS` and then `--mode terminal` for `t3-terminal` or `--mode thread` for `t3-thread` (nothing for `t3`, so that skill asks its mode question). `loopai-t3` asks nothing more unless its Mode 1 gate fails for `--mode terminal`, when it asks the mode naming the failed condition. The grill offer is not repeated: choosing this launches now.
+- "Run as last time: <LAST>" (Recommended): launch with `LAST_FLAGS` exactly, without asking the flags or the close-out (a `--finalize MODE` recorded in `LAST_FLAGS` is replayed as part of them; without one the run follows the `finalize` config key): for `orca`, invoke the `loopai-orca` skill with the plan path followed by `LAST_FLAGS`; for the T3 launchers, invoke the `loopai-t3` skill with the plan path followed by `LAST_FLAGS` and then `--mode terminal` for `t3-terminal` or `--mode thread` for `t3-thread` (nothing for `t3`, so that skill asks its mode question). `loopai-t3` asks nothing more unless its Mode 1 gate fails for `--mode terminal`, when it asks the mode naming the failed condition. The grill offer is not repeated: choosing this launches now.
 - "Grill the plan first", until a grill round of this plan has run in this conversation: invoke the `loopai-grill` skill with the plan path (grill mode, which critiques the plan with Claude and Codex, applies the verified findings the repository decides, and asks only about forks), then ask this question again without this option. The flags are chosen only after that second question, so a grill never fixes them in advance.
 - "Choose launcher and flags": ask the launcher question below, without its grill option.
 - "Not now": stop.
 
 **The launcher question** is the first question when the last launch is not replayable, and the second one after "Choose launcher and flags". Use AskUserQuestion — "How do you want to proceed?" — with the options below, always in this order. "(Recommended)" goes to the option for `LAST_LAUNCHER` (the launcher of the newest replayable history line, the three T3 tags all meaning T3 Code) when that launcher is available; otherwise, including when `LAST_LAUNCHER` is empty, it goes to the first launcher offered:
-- "Run in Orca now", only with Orca available: choose the flags as described under "Choosing the flags", then invoke the `loopai-orca` skill with the plan path followed by the chosen string.
-- "Run in T3 Code now", only with T3 Code available: choose the flags the same way, then invoke the `loopai-t3` skill with the plan path followed by the chosen string. That skill then asks only its mode question (a terminal tab in this thread or a new loopai thread that shows Working), never the flags again.
+- "Run in Orca now", only with Orca available: choose the flags and then the close-out as described under "Choosing the flags" and "Choosing the close-out", then invoke the `loopai-orca` skill with the plan path followed by the resulting string.
+- "Run in T3 Code now", only with T3 Code available: choose the flags and the close-out the same way, then invoke the `loopai-t3` skill with the plan path followed by the resulting string. That skill then asks only its mode question (a terminal tab in this thread or a new loopai thread that shows Working), never the flags again.
 - "Start implementation here": begin with task 1
 - "Grill the plan first", only when this is the first question and until a grill round of this plan has run in this conversation: invoke the `loopai-grill` skill with the plan path as above, then ask this question again without this option. The flags are chosen only after that second question, so a grill never fixes them in advance.
 - "Not now": stop. AskUserQuestion takes at most four options: when Orca and T3 Code are both available and the grill option is offered, leave "Not now" out; the user can still decline by choosing "Other". It returns once the grill option is gone.
@@ -399,8 +404,20 @@ When `FLAGS` is empty, add one line: "No `task_model`/`review_model`/`external_r
 - `HISTORY` empty and `FLAGS` non-empty: do not ask; use exactly the `FLAGS` printed above.
 - `HISTORY` non-empty: ask AskUserQuestion — "Which loopai flags should the <launcher> run use?" — with one option per `HISTORY` entry labelled by its flags, newest first and the newest marked "(Recommended)"; then, when `FLAGS` is non-empty and not already among them, "From .loopai/config: <FLAGS>"; then "No flags (models and reviewers from .loopai/config and loopai defaults)" and "Cancel". AskUserQuestion takes at most four options: when the list is longer, drop the oldest `HISTORY` entries until it fits, always keeping the newest one, the config option, "No flags", and "Cancel".
 - `HISTORY` and `FLAGS` both empty: ask "Which loopai flags should the <launcher> run use? Choose Other and type them, e.g. `--task-model codex:gpt-5.6-sol:high --review-model claude:opus:high --external-reviewers claude:opus:high,codex:gpt-6.2-astra:high,claude:fable:high`" with the options "No flags (loopai defaults: Claude for every phase)" and "Cancel".
-- A selected history or config option is used exactly as listed, without the "From .loopai/config: " prefix or the "(Recommended)" suffix. "No flags" is the empty string. "Cancel" stops without launching. "Other" is the manual-entry path: accept only `--task-model SPEC`, `--review-model SPEC`, `--external-reviewers LIST` with values matching `^[A-Za-z0-9._:,+-]+$`, where each `SPEC` starts with `claude` or `codex` (`provider[:model[:effort]]`); on any other token repeat the question naming it verbatim.
-- Pass the chosen string to `loopai-orca`/`loopai-t3` exactly. The flag choice is made here, so those skills must not ask again, including when the chosen string is empty.
+- A selected history or config option is used exactly as listed, without the "From .loopai/config: " prefix or the "(Recommended)" suffix. "No flags" is the empty string. "Cancel" stops without launching. "Other" is the manual-entry path: accept only `--task-model SPEC`, `--review-model SPEC`, `--external-reviewers LIST` with values matching `^[A-Za-z0-9._:,+-]+$`, where each `SPEC` starts with `claude` or `codex` (`provider[:model[:effort]]`), and `--finalize MODE` with `MODE` one of `none`, `sync`, `pr`, `merge`; on any other token repeat the question naming it verbatim.
+- The chosen string, possibly empty, then goes through "Choosing the close-out".
+
+**Choosing the close-out** (after the flags are chosen, on every Orca or T3 Code launch except "Run as last time"): the finalize mode is what loopai does with the plan branch after a successful run.
+- `DEFAULT_FINALIZE` is the `--finalize` value in the chosen flags; without one, `FINALIZE_CFG`; without that, `none`, loopai's own default.
+- Ask AskUserQuestion — "What should loopai do with the plan branch after a successful run?" — with the four options below, always in this order, "(Recommended)" on the one for `DEFAULT_FINALIZE`:
+  - "Open a pull request" (`pr`): merge the base branch into the plan branch, validate, push, and open a pull request whose body is the completion report.
+  - "Open a pull request and merge it" (`merge`): the same, then merge the pull request on GitHub once its checks pass.
+  - "Only sync with the base branch" (`sync`): merge the base branch into the plan branch and validate; nothing is pushed.
+  - "Leave the branch as it is" (`none`): close it out later with `/loopai:loopai-merge`.
+- `pr` and `merge` need the `gh` CLI and a GitHub `origin`. A close-out that cannot finish never fails the run; loopai reports it as `finalize incomplete`.
+- "Other" accepts only one of the four mode names; on anything else repeat the question naming it verbatim.
+- Remove any `--finalize MODE` pair from the chosen flags and append `--finalize <mode>` for the answer, `none` included: an explicit `none` overrides a `finalize` config key, and loopai records the flag in the launch history, so "Run as last time" replays this answer.
+- Pass the resulting string to `loopai-orca`/`loopai-t3` exactly. The flag and close-out choices are made here, so those skills must not ask again.
 
 **Without Orca or T3 Code**, tell the user:
 

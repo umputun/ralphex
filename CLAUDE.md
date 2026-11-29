@@ -161,8 +161,8 @@ accepts only Orca's built-in TUI agents; once loopai is confirmed running the sk
 that tab through `orca terminal close --tab`, but only an idle shell with a null
 `agentIdentity` and a prompt as its last screen line, since a configured default tab or a
 setup-hook terminal looks like an extra tab too and is not the skill's to remove. It
-forwards only `--task-model`, `--review-model`, and `--external-reviewers` from
-its own arguments, requires a `claude`/`codex` prefix on the two model flags, and stops on any other token,
+forwards only `--task-model`, `--review-model`, `--external-reviewers`, and `--finalize` from
+its own arguments, requires a `claude`/`codex` prefix on the two model flags and one of the four finalize modes, and stops on any other token,
 because the flags are spliced into a shell command string and `--worktree` or
 `--serve` would break the Orca flow. `loopai-plan` ends by printing that
 invocation when an `orca` binary is on `PATH`, deriving the flags from the
@@ -680,7 +680,11 @@ origin: `t3-terminal` or `t3-thread` by origin kind, so a replay carries the mod
 config enables it and `cli` otherwise. `launchFlags` renders the
 review spec only when set and the reviewer chain only when `sel.Explicit`, because an inherited
 review spec or an automatic reviewer follows from the task spec and would be frozen into an explicit
-choice on replay; any value outside `^[A-Za-z0-9._:,+-]+$`, the charset the three skills accept,
+choice on replay, and `--finalize <mode>` last, only when `--finalize` or `--skip-finalize` (recorded as
+`none`) set it, unlike the task spec, which is recorded from config too: the history is shared by every repository
+and `pr` and `merge` push and open pull requests, so a `finalize` config value recorded from one must not
+be replayed in another, while the config key itself applies again on a replay in the same
+repository; any value outside `^[A-Za-z0-9._:,+-]+$`, the charset the three skills accept,
 drops that flag, so a skill never offers a string it would reject. `externalReviewSelection.flagValue`
 renders each reviewer from `resolvedReviewer.Spec`, the `model[:effort]` remainder as configured, and
 never from the resolved `Model`/`Effort`: `ResolveExternalReviewerModelEffort` fills Claude's
@@ -694,7 +698,9 @@ tab-separated `<RFC3339 UTC>`, `<launcher>`, and `<flags>`, newest first, the la
 `t3-terminal`, `t3-thread`, and `cli` (`knownLauncher` still reads the bare `t3` older builds wrote), deduplicated by the flags string alone (a
 repeated combination moves to the top and takes the new launcher), capped at
 `launchHistoryLimit` (10), and rewritten whole through `writeFileAtomic` with mode `0600`; an empty
-flags string is a valid entry. There is no lock: two simultaneous launches lose at most one line.
+flags string is a valid entry. The skills' snippet accepts `--finalize` with one of `none`, `sync`, `pr`,
+and `merge` beside the three model flags and lists entries distinct in their model and reviewer flags, so
+of two launches that differ only in the finalize mode the newer one is offered. There is no lock: two simultaneous launches lose at most one line.
 `loopai-plan`, `loopai-orca`, `loopai-t3`, and their Codex copies read it with one shared snippet
 that `scripts/check-launch-history-skills_test.sh` requires to be identical across all six skills
 and free of `$<digit>` and `${<digit>` (the Codex copies included, since they must match the Claude
@@ -705,10 +711,16 @@ no skill looks. Without pass-through flags, `loopai-orca` and `loopai-t3` offer 
 entries before launching, but never when `loopai-plan` already chose the flags in the same
 conversation, an empty choice included; `loopai-plan` reads the newest `orca`/`t3*` line whose flags
 are empty or valid as `LAST_LAUNCHER`/`LAST_FLAGS` and, when that launcher is available, opens with
-"Run as last time: <launcher, T3 mode, flags>" (Recommended), which launches with those flags and
+"Run as last time: <launcher, T3 mode, flags>" (Recommended), which launches with those flags, a
+recorded `--finalize` among them, and
 `--mode` for a mode-tagged T3 line and asks nothing else; "Choose launcher and flags" leads to the
 launcher question, where that launcher is marked "(Recommended)", and within `AskUserQuestion`'s
-four-option cap the oldest history entries are dropped first.
+four-option cap the oldest history entries are dropped first. On every Orca or T3 Code launch that is not
+a replay, `loopai-plan` (both copies) asks the close-out after the flags: the four finalize modes in the
+order `pr`, `merge`, `sync`, `none`, the recommended one being the `--finalize` of the chosen flags, else
+the `finalize` config key read through `cfgval`, else `none`. The answer always travels as an explicit
+`--finalize <mode>`, `none` included, since that is what overrides a config key and what loopai records
+for the next replay; `loopai-orca` and `loopai-t3` forward the flag and never ask it themselves.
 
 The task and review providers own all repository writes. External reviewers produce findings only; the `review_model` provider (falling back to `task_model`'s) evaluates and fixes them. Reviewer chains run in order, and each reviewer loops until clean, its independent iteration cap, or its independent stalemate threshold before the next reviewer starts. Post-external review and finalize run once after the complete chain.
 
@@ -1260,7 +1272,7 @@ named by a hash because ids exceed 300 characters and carry `:` and `%`, and
 worktree lacks it. `acpTurn.route` (`acp_route.go`) applies, in order: a bound live run, `starting`
 included, is attached whatever the text says, a bound run that ended without success is relaunched on
 continuation text or `resume`, and a bound run whose directory is gone is unbound once; a message whose
-first word is a `.md` path (`parseACPPlanMessage`: the three pass-through flags only, checked by
+first word is a `.md` path (`parseACPPlanMessage`: the three model flags and `--finalize` only, checked by
 `validatePassThroughValues`) launches that plan through `launchACPRun`, which runs
 `loopai --detach --acp-thread=<id> --acp-session=<sid> <args>` in the session cwd with `acpLaunchEnv`
 (scrubbed, recorded environment options restored on a relaunch), and binds it; without a binding, a

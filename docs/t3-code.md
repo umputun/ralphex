@@ -263,12 +263,13 @@ The skill launches the thread with the plan as its first message. To start one b
 thread on the loopai provider in the project and send:
 
 ```text
-docs/plans/<plan>.md [--task-model SPEC] [--review-model SPEC] [--external-reviewers LIST]
+docs/plans/<plan>.md [--task-model SPEC] [--review-model SPEC] [--external-reviewers LIST] [--finalize MODE]
 ```
 
 The first word must be a `.md` path relative to the thread's working directory, followed only by those
-three flags, each at most once, as `--flag value` or `--flag=value`. Values match
-`^[A-Za-z0-9._:,+-]+$`, and both model specs need a `claude` or `codex` prefix. Paths containing
+four flags, each at most once, as `--flag value` or `--flag=value`. Values match
+`^[A-Za-z0-9._:,+-]+$`, both model specs need a `claude` or `codex` prefix, and `MODE` is `none`,
+`sync`, `pr`, or `merge`. Paths containing
 whitespace are not supported. Everything else comes from the config layers resolved in the thread's
 working directory.
 

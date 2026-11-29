@@ -32,7 +32,8 @@ const (
 
 // acpPromptUsage is the message that starts a run in a loopai thread.
 const acpPromptUsage = "<plan-file> [--task-model provider[:model[:effort]]] " +
-	"[--review-model provider[:model[:effort]]] [--external-reviewers provider[:model[:effort]],...]"
+	"[--review-model provider[:model[:effort]]] [--external-reviewers provider[:model[:effort]],...] " +
+	"[--finalize none|sync|pr|merge]"
 
 // acpModelSwitchHint closes every status reply: conversation happens with another model.
 const acpModelSwitchHint = "Continue the conversation by switching this thread's model to Claude or Codex."
@@ -93,7 +94,7 @@ func validateACPFlags(o opts) error {
 	}
 	if hasExecutionMode(o) {
 		return errors.New("--acp cannot be combined with execution flags; " +
-			"pass --task-model, --review-model, or --external-reviewers in the thread's message")
+			"pass --task-model, --review-model, --external-reviewers, or --finalize in the thread's message")
 	}
 	return nil
 }
@@ -295,7 +296,7 @@ func acpHasMCPServers(raw json.RawMessage) bool {
 func acpStatusReply(cwd, runID string) string {
 	if runID == "" {
 		return "No loopai run belongs to this thread yet. To start one, send the plan path, optionally with " +
-			"model flags:\n\n    " + acpPromptUsage + "\n\n" + acpModelSwitchHint
+			"flags:\n\n    " + acpPromptUsage + "\n\n" + acpModelSwitchHint
 	}
 	dir := runs.Dir(cwd, runID)
 	desc, err := runs.LoadDescriptor(dir)

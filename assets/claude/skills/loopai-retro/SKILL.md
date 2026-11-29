@@ -15,7 +15,7 @@ Run only when the user explicitly invokes `/loopai:loopai-retro`. Analyze loopai
 Run this first and read the printed line:
 
 ```bash
-expected=4
+expected=5
 if ! command -v loopai >/dev/null 2>&1; then
   actual=missing
 else

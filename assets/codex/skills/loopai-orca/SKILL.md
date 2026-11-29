@@ -16,7 +16,7 @@ Every `orca` call below must use `--json`; read fields from the JSON, never from
 Run this first and read the printed line:
 
 ```bash
-expected=4
+expected=5
 if ! command -v loopai >/dev/null 2>&1; then
   actual=missing
 else
@@ -58,11 +58,13 @@ Split the request on whitespace. The first token that does not start with `--` i
 | `--task-model` | `--task-model SPEC` or `=SPEC` | one token: `provider[:model[:effort]]` |
 | `--review-model` | `--review-model SPEC` or `=SPEC` | one token: `provider[:model[:effort]]` |
 | `--external-reviewers` | `--external-reviewers LIST` or `=LIST` | one token: comma-separated `provider[:model[:effort]]` |
+| `--finalize` | `--finalize MODE` or `--finalize=MODE` | one of `none`, `sync`, `pr`, `merge`: what loopai does with the plan branch after a successful run |
 
 - `--task-model` and `--review-model` values must start with a provider: `claude` or `codex`, alone or followed by `:model[:effort]` (`codex:gpt-6.2-astra:medium`, `claude:opus:high`, `codex::medium` for the codex default model). loopai rejects a bare `opus:high` at startup, after the worktree and tab exist, so stop here and suggest the prefixed spelling.
+- A `--finalize` value must be exactly `none`, `sync`, `pr`, or `merge`: `pr` merges the base branch into the plan branch and opens a pull request with the completion report as its body, `merge` also merges that pull request once its checks pass, `sync` only merges the base in, and `none` leaves the branch as it is.
 - Every value must match `^[A-Za-z0-9._:,+-]+$`. `FLAGS` is spliced into the `--command` string a shell executes in Step 5, so a value carrying whitespace, quotes, `$`, or `;` is rejected, not escaped.
-- Any token outside the table - `--worktree`, `--commit`, `--serve`, `--plan`, `--codex-args`, a second plan path - a flag given twice, or a value-taking flag without a value **stops the run**. Report the offending token verbatim and state that only the three flags above pass through. `--codex` was removed from loopai: for it, also say to write `--task-model codex:<model>[:effort]` instead. Never forward it: `--worktree` would nest a second checkout inside Orca's worktree and `--serve` would block the tab after the run.
-- Forwarded flags override the matching `.loopai/config` keys carried over in Step 4 (`task_model`, `review_model`, `external_reviewers`); a flag not given leaves the config value in force.
+- Any token outside the table - `--worktree`, `--commit`, `--serve`, `--plan`, `--codex-args`, a second plan path - a flag given twice, or a value-taking flag without a value **stops the run**. Report the offending token verbatim and state that only the four flags above pass through. `--codex` was removed from loopai: for it, also say to write `--task-model codex:<model>[:effort]` instead. Never forward it: `--worktree` would nest a second checkout inside Orca's worktree and `--serve` would block the tab after the run.
+- Forwarded flags override the matching `.loopai/config` keys carried over in Step 4 (`task_model`, `review_model`, `external_reviewers`, `finalize`); a flag not given leaves the config value in force.
 
 **Recent flag combinations.** When `FLAGS` is empty, offer the combinations from earlier launches before launching. Skip this entirely when `FLAGS` is non-empty, and also when the `loopai-plan` skill invoked this skill in the current conversation after its own launch or flag question, since the choice (possibly no flags) is already made there.
 
@@ -75,17 +77,19 @@ HISTORY=$(awk -F'\t' '
     n = split(s, t, " ")
     if (n == 0 || n % 2) return 0
     for (i = 1; i <= n; i += 2) {
-      if (t[i] !~ /^--(task-model|review-model|external-reviewers)$/ || seen[t[i]]++) return 0
+      if (t[i] !~ /^--(task-model|review-model|external-reviewers|finalize)$/ || seen[t[i]]++) return 0
+      if (t[i] == "--finalize") { if (t[i+1] !~ /^(none|sync|pr|merge)$/) return 0; continue }
       if (t[i+1] !~ /^[A-Za-z0-9._:,+-]+$/) return 0
       if (t[i] != "--external-reviewers" && t[i+1] !~ /^(claude|codex)(:|$)/) return 0
     }
     return 1
   }
-  $(2) ~ /^(orca|t3-terminal|t3-thread|t3|cli)$/ && ok($(3)) && !dup[$(3)]++ { print $(3); if (++k == 3) exit }
+  function models(s) { sub(/ --finalize [a-z]+/, "", s); sub(/^--finalize [a-z]+ ?/, "", s); return s }
+  $(2) ~ /^(orca|t3-terminal|t3-thread|t3|cli)$/ && ok($(3)) && !dup[models($(3))]++ { print $(3); if (++k == 3) exit }
 ' "$HIST" 2>/dev/null)
 ```
 
-`HISTORY` holds up to three distinct flag strings, newest first, one per line. A line the skill cannot validate is skipped, never offered: an unknown launcher, a token other than the three flags above (or one given twice), a value outside `^[A-Za-z0-9._:,+-]+$`, or a model spec without the `claude`/`codex` provider. A line with no flags is not listed. A missing, unreadable, or empty file yields an empty `HISTORY`; then launch with the empty `FLAGS` as before, without asking.
+`HISTORY` holds up to three flag strings, newest first, one per line, distinct in their model and reviewer flags: of two launches that differ only in `--finalize`, the newer one is listed. A line the skill cannot validate is skipped, never offered: an unknown launcher, a token other than the four flags above (or one given twice), a value outside `^[A-Za-z0-9._:,+-]+$`, a model spec without the `claude`/`codex` provider, or a `--finalize` value other than `none`, `sync`, `pr`, or `merge`. A line with no flags is not listed. A missing, unreadable, or empty file yields an empty `HISTORY`; then launch with the empty `FLAGS` as before, without asking.
 
 With `HISTORY` non-empty, ask "Which loopai flags should the Orca run use?" as a numbered list: one choice per `HISTORY` entry labelled by its flags, newest first and the newest marked "(Recommended)"; then "No flags (models and reviewers from .loopai/config and loopai defaults)" and "Cancel". A picked entry becomes `FLAGS` exactly as listed, without the "(Recommended)" suffix; "No flags" leaves `FLAGS` empty; "Cancel" stops without launching. Typing flags instead of a number is the manual-entry path: parse the typed text with the rules above and repeat the question naming any rejected token verbatim.
 
@@ -216,7 +220,7 @@ Then stop.
 
 ## Close-out (tell the user, do not run)
 
-With `finalize = pr` or `merge` in `.loopai/config` (the skill forwards only the model and reviewer flags), the run itself merges `origin/<base>` into the branch, opens the pull request, and under `merge` merges it once its checks pass; the title then ends in `done · PR opened` or `done · PR merged`. Close-out by hand is needed when finalize is off or `sync` (`done · synced`), or the title ends in `done · finalize incomplete` before a pull request opened; once the run printed `PR: <url>`, a stop leaves that pull request open to fix or merge on GitHub. Finalize never removes the Orca worktree, so `orca worktree rm --worktree "id:$WT_ID" --json` still clears the card.
+With `--finalize pr` or `--finalize merge` among the forwarded flags, or `finalize = pr` or `merge` in `.loopai/config`, the run itself merges `origin/<base>` into the branch, opens the pull request, and under `merge` merges it once its checks pass; the title then ends in `done · PR opened` or `done · PR merged`. Close-out by hand is needed when finalize is off or `sync` (`done · synced`), or the title ends in `done · finalize incomplete` before a pull request opened; once the run printed `PR: <url>`, a stop leaves that pull request open to fix or merge on GitHub. Finalize never removes the Orca worktree, so `orca worktree rm --worktree "id:$WT_ID" --json` still clears the card.
 
 Otherwise, recommend `$loopai-merge <plan>` to narrate the completion report, preview merge conflicts, and choose merge (resolving predicted conflicts on the plan branch first), PR, or cancel before closing out.
 
@@ -231,7 +235,7 @@ From the main checkout, `loopai --merge $PLAN` (or `--pr $PLAN`) finds the Orca 
 | `selector_not_found` on a child worktree | `path:` or bare repo id used | Use `id:$WT_ID` verbatim |
 | Card stays "working" after loopai finished | Output piped, titles suppressed | Run without `tee` or pipes |
 | Two nested worktrees | `loopai --worktree` inside an Orca worktree | Drop the flag |
-| Stops on an unknown flag | Only the three flags pass through; `--codex` was removed, use `--task-model codex:<model>` | Put other settings in `.loopai/config` |
+| Stops on an unknown flag | Only `--task-model`, `--review-model`, `--external-reviewers`, `--finalize` pass through; `--codex` was removed, use `--task-model codex:<model>` | Put other settings in `.loopai/config` |
 | Unexpected default models or prompts | Untracked `.loopai/` overrides not carried | Step 4 loop |
 | `ANTHROPIC_API_KEY` not picked up | Tab inherits the login shell, not this one | Export it in the shell profile |
 | Card shows "Terminal 1" beside the loopai tab | Fallback shell from bare `worktree create` was not closed | Step 6 close; only an idle shell with null `agentIdentity` qualifies |

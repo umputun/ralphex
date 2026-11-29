@@ -823,7 +823,7 @@ func TestACPStatusReply(t *testing.T) {
 		want  string
 	}{
 		{name: "no run", want: "No loopai run belongs to this thread yet. To start one, send the plan path, optionally with " +
-			"model flags:\n\n    " + acpPromptUsage + "\n\n" + acpModelSwitchHint},
+			"flags:\n\n    " + acpPromptUsage + "\n\n" + acpModelSwitchHint},
 		{name: "a succeeded run", runID: "done-20261022-120000-abcd",
 			want: "loopai run done-20261022-120000-abcd succeeded.\n\nAdded the provider.\n\nBranch: done\n\n" + acpModelSwitchHint},
 		{name: "a failed run", runID: "broke-20261022-120000-abcd",

@@ -31,7 +31,8 @@ const (
 	launchHistoryFile  = "launch-history"
 )
 
-// launchEntry is one plan-executing launch: the effective model flags and the launcher.
+// launchEntry is one plan-executing launch: the pass-through flags it would be replayed with
+// and the launcher.
 type launchEntry struct {
 	When     time.Time
 	Launcher string
@@ -113,10 +114,14 @@ func recordLaunch(path string, entry launchEntry) error {
 // accept for a pass-through flag value; a value outside it is never recorded.
 var launchFlagValue = regexp.MustCompile(`^[A-Za-z0-9._:,+-]+$`)
 
-// launchFlags renders the effective model choice as the three pass-through flags. The
-// review spec is rendered only when set, since an inherited one equals the task spec, and
-// the reviewer chain only when explicit, since an automatic reviewer follows from the
-// task provider and is selected again the same way on the next launch.
+// launchFlags renders the effective model choice and the requested finalize mode as the four
+// pass-through flags. The review spec is rendered only when set, since an inherited one equals
+// the task spec, and the reviewer chain only when explicit, since an automatic reviewer follows
+// from the task provider and is selected again the same way on the next launch. The finalize
+// mode is rendered only when a flag set it, unlike the task spec: the history is shared by every
+// repository and pr and merge push and open pull requests, so a mode read from one repository's
+// config must not be replayed in another, while the config value itself applies again on a
+// replay in the same repository.
 func launchFlags(o opts, cfg *config.Config, sel externalReviewSelection) string {
 	var parts []string
 	add := func(flag, value string) {
@@ -128,6 +133,12 @@ func launchFlags(o opts, cfg *config.Config, sel externalReviewSelection) string
 	add("--review-model", resolveSpec(o.ReviewModel, cfg.ReviewModel))
 	if sel.Explicit {
 		add("--external-reviewers", sel.flagValue())
+	}
+	switch {
+	case o.SkipFinalize:
+		add("--finalize", config.FinalizeNone)
+	case config.IsValidFinalizeMode(o.Finalize):
+		add("--finalize", o.Finalize)
 	}
 	return strings.Join(parts, " ")
 }

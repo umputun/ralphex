@@ -5340,7 +5340,7 @@ func TestJournalDirFlagSelectsExecutionMode(t *testing.T) {
 		{name: "attach", args: []string{"--attach", "--journal-dir", "/tmp/j"}, wantErr: "--attach cannot be combined with other mode flags"},
 		{name: "stop", args: []string{"--stop", "--journal-dir", "/tmp/j", "run-1"}, wantErr: "--stop cannot be combined with other mode flags"},
 		{name: "acp", args: []string{"--acp", "--journal-dir", "/tmp/j"}, wantErr: "--acp cannot be combined with execution flags; " +
-			"pass --task-model, --review-model, or --external-reviewers in the thread's message"},
+			"pass --task-model, --review-model, --external-reviewers, or --finalize in the thread's message"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			require.EqualError(t, validateFlags(parseTestOpts(t, tc.args...)), tc.wantErr)

@@ -14,7 +14,7 @@ metadata:
 Run this first and read the printed line:
 
 ```bash
-expected=4
+expected=5
 if ! command -v loopai >/dev/null 2>&1; then
   actual=missing
 else
@@ -53,12 +53,14 @@ Parse flag/value pairs first; the one remaining positional argument is `PLAN_ARG
 | `--task-model` | `--task-model SPEC` or `--task-model=SPEC` | one token: `provider[:model[:effort]]` |
 | `--review-model` | `--review-model SPEC` or `--review-model=SPEC` | one token: `provider[:model[:effort]]` |
 | `--external-reviewers` | `--external-reviewers LIST` or `=LIST` | one token: comma-separated `provider[:model[:effort]]` |
+| `--finalize` | `--finalize MODE` or `--finalize=MODE` | one of `none`, `sync`, `pr`, `merge`: what loopai does with the plan branch after a successful run |
 | `--mode` | `--mode terminal`, `--mode=terminal`, `--mode thread`, or `--mode=thread` | the Step 3 mode, preselected; this skill's own argument, never passed to loopai |
 
 - `--task-model` and `--review-model` values must start with a provider: `claude` or `codex`, alone or followed by `:model[:effort]` (`codex:gpt-6.2-astra:medium`, `claude:opus:high`, `codex::medium` for the codex default model). `loopai --detach` and the loopai provider reject a bare `opus:high`; stop here instead and suggest the prefixed spelling.
+- A `--finalize` value must be exactly `none`, `sync`, `pr`, or `merge`: `pr` merges the base branch into the plan branch and opens a pull request with the completion report as its body, `merge` also merges that pull request once its checks pass, `sync` only merges the base in, and `none` leaves the branch as it is. It overrides the `finalize` key of `.loopai/config`.
 - Every value must match `^[A-Za-z0-9._:,+-]+$`; `loopai --detach` and the loopai provider reject anything else too.
 - `--mode` is this skill's own argument, not a loopai flag: its value goes into `MODE`, never into `FLAGS`, the Mode 1 command, or the Mode 2 message. A value other than `terminal` or `thread`, or `--mode` without a value, stops the run. `$loopai-plan` passes it when the user chose "Run as last time", replaying the mode of the newest recorded T3 Code launch.
-- Any other token (`--worktree`, `--commit`, `--serve`, `--plan`, `--branch`, a second plan path, anything else), a flag given twice, or a value-taking flag without a value **stops the run**. Report the offending token verbatim and state that only the three loopai flags above pass through, plus this skill's own `--mode`. `--codex` was removed from loopai: for it, also say to write `--task-model codex:<model>[:effort]` instead.
+- Any other token (`--worktree`, `--commit`, `--serve`, `--plan`, `--branch`, a second plan path, anything else), a flag given twice, or a value-taking flag without a value **stops the run**. Report the offending token verbatim and state that only the four loopai flags above pass through, plus this skill's own `--mode`. `--codex` was removed from loopai: for it, also say to write `--task-model codex:<model>[:effort]` instead.
 
 **Recent flag combinations.** When `FLAGS` is empty, offer the combinations from earlier launches before launching. Skip this entirely when `FLAGS` is non-empty, and also when the `loopai-plan` skill invoked this skill in the current conversation after its own launch or flag question, since the choice (possibly no flags) is already made there.
 
@@ -71,17 +73,19 @@ HISTORY=$(awk -F'\t' '
     n = split(s, t, " ")
     if (n == 0 || n % 2) return 0
     for (i = 1; i <= n; i += 2) {
-      if (t[i] !~ /^--(task-model|review-model|external-reviewers)$/ || seen[t[i]]++) return 0
+      if (t[i] !~ /^--(task-model|review-model|external-reviewers|finalize)$/ || seen[t[i]]++) return 0
+      if (t[i] == "--finalize") { if (t[i+1] !~ /^(none|sync|pr|merge)$/) return 0; continue }
       if (t[i+1] !~ /^[A-Za-z0-9._:,+-]+$/) return 0
       if (t[i] != "--external-reviewers" && t[i+1] !~ /^(claude|codex)(:|$)/) return 0
     }
     return 1
   }
-  $(2) ~ /^(orca|t3-terminal|t3-thread|t3|cli)$/ && ok($(3)) && !dup[$(3)]++ { print $(3); if (++k == 3) exit }
+  function models(s) { sub(/ --finalize [a-z]+/, "", s); sub(/^--finalize [a-z]+ ?/, "", s); return s }
+  $(2) ~ /^(orca|t3-terminal|t3-thread|t3|cli)$/ && ok($(3)) && !dup[models($(3))]++ { print $(3); if (++k == 3) exit }
 ' "$HIST" 2>/dev/null)
 ```
 
-`HISTORY` holds up to three distinct flag strings, newest first, one per line. A line the skill cannot validate is skipped, never offered: an unknown launcher, a token other than the three loopai flags above (or one given twice), a value outside `^[A-Za-z0-9._:,+-]+$`, or a model spec without the `claude`/`codex` provider. A line with no flags is not listed. A missing, unreadable, or empty file yields an empty `HISTORY`; then launch with the empty `FLAGS` as before, without asking (the mode question in Step 3 still follows).
+`HISTORY` holds up to three flag strings, newest first, one per line, distinct in their model and reviewer flags: of two launches that differ only in `--finalize`, the newer one is listed. A line the skill cannot validate is skipped, never offered: an unknown launcher, a token other than the four loopai flags above (or one given twice), a value outside `^[A-Za-z0-9._:,+-]+$`, a model spec without the `claude`/`codex` provider, or a `--finalize` value other than `none`, `sync`, `pr`, or `merge`. A line with no flags is not listed. A missing, unreadable, or empty file yields an empty `HISTORY`; then launch with the empty `FLAGS` as before, without asking (the mode question in Step 3 still follows).
 
 With `HISTORY` non-empty, ask "Which loopai flags should the T3 Code run use?" as a numbered list: one choice per `HISTORY` entry labelled by its flags, newest first and the newest marked "(Recommended)"; then "No flags (models and reviewers from .loopai/config and loopai defaults)" and "Cancel". A picked entry becomes `FLAGS` exactly as listed, without the "(Recommended)" suffix; "No flags" leaves `FLAGS` empty; "Cancel" stops without launching. Typing flags instead of a number is the manual-entry path: parse the typed text with the rules above and repeat the question naming any rejected token verbatim.
 

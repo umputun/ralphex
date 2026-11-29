@@ -254,6 +254,13 @@ func TestLaunchFlags(t *testing.T) {
 			o:    opts{TaskModel: "codex:gpt-5.6-sol", ReviewModel: "claude:opus:xhigh"},
 			cfg:  &config.Config{TaskModel: "claude:sonnet", ReviewModel: "claude:sonnet:low"},
 			want: "--task-model codex:gpt-5.6-sol --review-model claude:opus:xhigh"},
+		{name: "finalize flag goes last", o: opts{TaskModel: "claude:opus", Finalize: "pr"}, cfg: &config.Config{}, sel: codexChain,
+			want: "--task-model claude:opus --external-reviewers claude:opus:high,codex:gpt-6.2-astra:high --finalize pr"},
+		{name: "finalize flag alone", o: opts{Finalize: "none"}, cfg: &config.Config{}, want: "--finalize none"},
+		{name: "finalize from config omitted", o: opts{TaskModel: "claude:opus"},
+			cfg: &config.Config{Finalize: config.FinalizePR, FinalizeSet: true}, want: "--task-model claude:opus"},
+		{name: "skip-finalize recorded as none", o: opts{Finalize: "merge", SkipFinalize: true},
+			cfg: &config.Config{Finalize: config.FinalizePR, FinalizeSet: true}, want: "--finalize none"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -849,6 +849,14 @@ func TestParseACPPlanMessage(t *testing.T) {
 			wantErr: `plan message: invalid --external-reviewers value "codex$(x)"`},
 		{name: "a model without its provider", text: acpRoutePlan + " --task-model opus",
 			wantErr: `plan message: --task-model "opus" needs a claude or codex provider prefix`},
+		{name: "a finalize mode", text: acpRoutePlan + " --task-model codex --finalize pr",
+			want: []string{"--task-model=codex", "--finalize=pr", acpRoutePlan}},
+		{name: "a finalize mode in the inline form", text: acpRoutePlan + " --finalize=none",
+			want: []string{"--finalize=none", acpRoutePlan}},
+		{name: "an unknown finalize mode", text: acpRoutePlan + " --finalize rebase",
+			wantErr: `plan message: invalid --finalize value "rebase" (none, sync, pr, or merge)`},
+		{name: "a finalize mode given twice", text: acpRoutePlan + " --finalize pr --finalize=merge",
+			wantErr: "--finalize given more than once"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

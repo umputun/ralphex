@@ -18,7 +18,7 @@ Turn an idea into an approved design, then pass that design directly to `$loopai
 Run this first and read the printed line:
 
 ```bash
-expected=4
+expected=5
 if ! command -v loopai >/dev/null 2>&1; then
   actual=missing
 else

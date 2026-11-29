@@ -9,7 +9,7 @@
       "name": "loopai",
       "source": "./",
       "description": "Claude Code workflows for autonomous execution, planning, adversarial plan critique, and cross-model plan comparison",
-      "version": "0.10.3",
+      "version": "0.10.4",
       "author": {
         "name": "echeg"
       }

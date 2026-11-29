@@ -1,6 +1,6 @@
 {
   "name": "loopai",
-  "version": "0.10.3",
+  "version": "0.10.4",
   "description": "Claude Code workflows for autonomous execution, planning, adversarial plan critique, and cross-model plan comparison",
   "author": {
     "name": "echeg"
