@@ -47,6 +47,8 @@ var (
 	// allow leading whitespace for indented sub-items (e.g. "  - [ ] Unit tests")
 	checkboxPattern = regexp.MustCompile(`^\s*-\s+\[([ xX])\]\s*(.*)$`)
 	titlePattern    = regexp.MustCompile(`^#\s+(.*)$`)
+	// heading markers must be followed by a space, tab, or end of line, not text like #123.
+	sectionHeaderPattern = regexp.MustCompile(`^#{1,2}(?:[ \t]|$)`)
 	// fenceOpenPattern matches a code-fence opener and captures its indent and backtick or tilde run.
 	// indent is uncapped: a fence under "10." or a nested bullet sits 4+ spaces deep.
 	fenceOpenPattern = regexp.MustCompile("^([ \t]*)(`{3,}|~{3,})")
@@ -106,9 +108,7 @@ func ParsePlan(content string) (*Plan, error) {
 		// close current task so checkboxes below are not attached to it.
 		// only ## (h2) closes; ### and #### are subsections and must not orphan checkboxes.
 		// also close on # (h1) when title already set, e.g. # Overview in plans using single hash for sections.
-		isH2 := strings.HasPrefix(line, "##") && !strings.HasPrefix(line, "###")
-		isH1AfterTitle := strings.HasPrefix(line, "#") && p.Title != "" && !strings.HasPrefix(line, "##")
-		if currentTask != nil && (isH2 || isH1AfterTitle) && !taskHeaderPattern.MatchString(line) {
+		if currentTask != nil && sectionHeaderPattern.MatchString(line) && (p.Title != "" || strings.HasPrefix(line, "##")) {
 			currentTask.Status = DetermineTaskStatus(currentTask.Checkboxes)
 			p.Tasks = append(p.Tasks, *currentTask)
 			currentTask = nil
