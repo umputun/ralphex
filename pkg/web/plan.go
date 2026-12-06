@@ -10,7 +10,7 @@ import (
 )
 
 // loadSessionPlan loads a plan recorded in a session's progress header. relative paths are
-// resolved against sessionDir, the directory holding the progress file.
+// resolved against sessionDir, the project root projectDir derives from the progress file.
 func loadSessionPlan(planPath, sessionDir string) (*plan.Plan, error) {
 	if !filepath.IsAbs(planPath) {
 		planPath = filepath.Join(sessionDir, planPath)

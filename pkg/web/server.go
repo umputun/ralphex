@@ -477,8 +477,8 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 // projectDir returns the project a progress file belongs to. progress files live in
-// <root>/.ralphex/progress since #449 and directly in <root> for a session written before
-// that move, so the file's own directory is the project only in the old layout.
+// <root>/.ralphex/progress, or directly in <root> for logs written by older versions,
+// so the file's own directory is the project only in the older layout.
 func projectDir(path string) string {
 	dir := filepath.Dir(path)
 	if filepath.Base(dir) == "progress" {

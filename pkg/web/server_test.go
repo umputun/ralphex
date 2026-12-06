@@ -446,9 +446,8 @@ Started: 2026-01-22 10:30:00
 		assert.Equal(t, "codex · task gpt-5.5:high · review gpt-5.5:low", sessions[0].RunParams)
 	})
 
+	// sessions under .ralphex/progress were labeled with the progress dir, not the repository
 	t.Run("derives the project from the progress directory layout", func(t *testing.T) {
-		// pins #449: progress files moved to <root>/.ralphex/progress, so their own directory
-		// stopped being the project and every session was labeled with the progress dir.
 		tmpDir := t.TempDir()
 		repo := filepath.Join(tmpDir, "myrepo")
 		progressDir := filepath.Join(repo, ".ralphex", "progress")
@@ -586,9 +585,8 @@ func TestServer_HandlePlan_WithSession(t *testing.T) {
 		assert.Contains(t, string(body), "session not found")
 	})
 
+	// a relative "Plan:" line was joined to .ralphex/progress, so the plan view answered 500
 	t.Run("resolves a relative plan path against the project root", func(t *testing.T) {
-		// same #449 layout: a relative "Plan:" line was joined to .ralphex/progress, so the
-		// plan view answered 500 for every session whose progress file sits in the new place.
 		tmpDir := t.TempDir()
 		repo := filepath.Join(tmpDir, "myrepo")
 		planPath := filepath.Join(repo, "docs", "plans", "test-plan.md")
