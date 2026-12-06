@@ -237,7 +237,7 @@ func (s *Server) handleSessionPlan(w http.ResponseWriter, sessionID string) {
 		return
 	}
 
-	sessionDir := filepath.Dir(session.Path)
+	sessionDir := projectDir(session.Path)
 
 	// a worktree run ticks its own copy of the plan, so serve that while the worktree exists.
 	// only a missing copy falls through to the recorded path: any other error means the live
@@ -443,9 +443,9 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		meta := session.GetMetadata()
 		var dirPath string
 		if absPath, err := filepath.Abs(session.Path); err == nil {
-			dirPath = filepath.Dir(absPath)
+			dirPath = projectDir(absPath)
 		} else {
-			dirPath = filepath.Dir(session.Path)
+			dirPath = projectDir(session.Path)
 			if dirPath == "." || dirPath == ".." {
 				dirPath = ""
 			}
@@ -476,10 +476,23 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+// projectDir returns the project a progress file belongs to. progress files live in
+// <root>/.ralphex/progress since #449 and directly in <root> for a session written before
+// that move, so the file's own directory is the project only in the old layout.
+func projectDir(path string) string {
+	dir := filepath.Dir(path)
+	if filepath.Base(dir) == "progress" {
+		if parent := filepath.Dir(dir); filepath.Base(parent) == ".ralphex" {
+			return filepath.Dir(parent)
+		}
+	}
+	return dir
+}
+
 // extractProjectDir extracts project directory name from session path.
 // handles edge cases where path has no meaningful parent directory.
 func extractProjectDir(path string) string {
-	dir := filepath.Dir(path)
+	dir := projectDir(path)
 	name := filepath.Base(dir)
 
 	// handle edge cases: root paths, current directory, relative paths
