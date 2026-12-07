@@ -6,7 +6,7 @@ require (
 	github.com/charmbracelet/glamour v1.0.1
 	github.com/fatih/color v1.19.0
 	github.com/fsnotify/fsnotify v1.10.1
-	github.com/go-pkgz/notify v1.5.0
+	github.com/go-pkgz/notify v1.6.1
 	github.com/jessevdk/go-flags v1.6.1
 	github.com/mxschmitt/playwright-go v0.6401.0
 	github.com/pmezard/go-difflib v1.0.0
@@ -32,8 +32,8 @@ require (
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/deckarep/golang-set/v2 v2.9.0 // indirect
 	github.com/dlclark/regexp2/v2 v2.7.1 // indirect
-	github.com/go-pkgz/email v0.8.0 // indirect
-	github.com/go-pkgz/lgr v0.12.4 // indirect
+	github.com/go-pkgz/email v0.9.0 // indirect
+	github.com/go-pkgz/lgr v0.14.0 // indirect
 	github.com/go-pkgz/repeater/v2 v2.2.0 // indirect
 	github.com/go-stack/stack v1.8.1 // indirect
 	github.com/gorilla/css v1.0.1 // indirect
