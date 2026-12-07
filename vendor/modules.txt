@@ -17,7 +17,7 @@ github.com/aymerick/douceur/parser
 # github.com/charmbracelet/colorprofile v0.4.3
 ## explicit; go 1.25.0
 github.com/charmbracelet/colorprofile
-# github.com/charmbracelet/glamour v1.0.0
+# github.com/charmbracelet/glamour v1.0.1
 ## explicit; go 1.24.0
 github.com/charmbracelet/glamour
 github.com/charmbracelet/glamour/ansi
