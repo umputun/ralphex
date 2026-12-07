@@ -11,7 +11,7 @@ LABEL org.opencontainers.image.description="Autonomous plan execution with Claud
 ENV RALPHEX_CLI_UPDATE=1
 
 # install latest go from official distribution
-ARG GO_VERSION=1.26.1
+ARG GO_VERSION=1.27.4
 RUN ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') && \
     wget -qO- "https://go.dev/dl/go${GO_VERSION}.linux-${ARCH}.tar.gz" | tar -xz -C /usr/local
 
