@@ -587,7 +587,7 @@ Two images are published:
 
 | Tool | Version | Purpose |
 |------|---------|---------|
-| Go | 1.27.4 | Go compiler and runtime |
+| Go | 1.27.5 | Go compiler and runtime |
 | golangci-lint | latest | Go linter |
 | moq | latest | Mock generator |
 | goimports | latest | Import formatter |
@@ -603,7 +603,7 @@ RALPHEX_IMAGE=ghcr.io/umputun/ralphex-go:latest ralphex docs/plans/feature.md
 FROM ghcr.io/umputun/ralphex:latest
 
 # install go from official distribution
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 RUN ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') && \
     wget -qO- "https://go.dev/dl/go${GO_VERSION}.linux-${ARCH}.tar.gz" | tar -xz -C /usr/local
 
