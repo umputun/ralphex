@@ -164,7 +164,6 @@ func (cfg Config) newBaseCodexExecutor(log Logger) *executor.CodexExecutor {
 	e.Command = cfg.AppConfig.CodexCommand
 	e.Model = cfg.AppConfig.CodexModel
 	e.ReasoningEffort = cfg.AppConfig.CodexReasoningEffort
-	e.TimeoutMs = cfg.AppConfig.CodexTimeoutMs
 	e.ErrorPatterns = cfg.AppConfig.CodexErrorPatterns
 	e.LimitPatterns = cfg.AppConfig.CodexLimitPatterns
 	return e

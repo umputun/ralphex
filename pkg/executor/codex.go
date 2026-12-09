@@ -100,9 +100,7 @@ type CodexExecutor struct {
 	Command         string            // command to execute, defaults to "codex"
 	Model           string            // model override; empty means inherit from ~/.codex/config.toml (no -c model= flag emitted)
 	ReasoningEffort string            // reasoning effort override; empty means inherit from ~/.codex/config.toml
-	TimeoutMs       int               // stream idle timeout in ms, defaults to 3600000
 	Sandbox         string            // sandbox mode, defaults to "read-only"
-	ProjectDoc      string            // path to project documentation file
 	OutputHandler   func(text string) // called for each filtered output line in real-time
 	Debug           bool              // enable debug output
 	ErrorPatterns   []string          // patterns to detect in output (e.g., rate limit messages)
@@ -163,11 +161,6 @@ func (e *CodexExecutor) Run(ctx context.Context, prompt string) Result {
 		cmd = "codex"
 	}
 
-	timeoutMs := e.TimeoutMs
-	if timeoutMs <= 0 {
-		timeoutMs = 3600000
-	}
-
 	sandbox := e.Sandbox
 	if sandbox == "" {
 		sandbox = "read-only"
@@ -197,11 +190,6 @@ func (e *CodexExecutor) Run(ctx context.Context, prompt string) Result {
 	}
 	if e.ReasoningEffort != "" {
 		args = append(args, "-c", "model_reasoning_effort="+e.ReasoningEffort)
-	}
-	args = append(args, "-c", fmt.Sprintf("stream_idle_timeout_ms=%d", timeoutMs))
-
-	if e.ProjectDoc != "" {
-		args = append(args, "-c", fmt.Sprintf("project_doc=%q", e.ProjectDoc))
 	}
 
 	// pass prompt via stdin to avoid Windows 8191-char command-line limit;

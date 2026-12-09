@@ -306,7 +306,7 @@ func TestCodexExecutor_Run_DefaultSettings(t *testing.T) {
 	argsStr := strings.Join(capturedArgs, " ")
 	assert.NotContains(t, argsStr, "-c model=", "model must not be passed when not explicitly configured")
 	assert.NotContains(t, argsStr, "model_reasoning_effort=", "reasoning effort must not be passed when not explicitly configured")
-	assert.Contains(t, argsStr, "stream_idle_timeout_ms=3600000")
+	assert.NotContains(t, argsStr, "stream_idle_timeout_ms", "codex 0.175+ rejects this -c key")
 	assert.Contains(t, argsStr, "--sandbox read-only")
 	assert.NotContains(t, argsStr, "--dangerously-bypass-approvals-and-sandbox",
 		"sandbox bypass must not be emitted for read-only mode")
@@ -380,9 +380,7 @@ func TestCodexExecutor_Run_CustomSettings(t *testing.T) {
 		Command:         "custom-codex",
 		Model:           "gpt-4o",
 		ReasoningEffort: "medium",
-		TimeoutMs:       1000,
 		Sandbox:         "off",
-		ProjectDoc:      "/path/to/doc.md",
 	}
 
 	result := e.Run(context.Background(), "test")
@@ -396,9 +394,9 @@ func TestCodexExecutor_Run_CustomSettings(t *testing.T) {
 
 	argsStr := strings.Join(capturedArgs, " ")
 	assert.Contains(t, argsStr, "model_reasoning_effort=medium")
-	assert.Contains(t, argsStr, "stream_idle_timeout_ms=1000")
+	assert.NotContains(t, argsStr, "stream_idle_timeout_ms", "codex 0.175+ rejects this -c key")
 	assert.Contains(t, argsStr, "--sandbox off")
-	assert.Contains(t, argsStr, `project_doc="/path/to/doc.md"`)
+	assert.NotContains(t, argsStr, "project_doc=", "codex 0.175+ rejects this -c key")
 	assert.NotContains(t, argsStr, "--dangerously-bypass-approvals-and-sandbox",
 		"sandbox bypass must only fire for danger-full-access mode")
 
