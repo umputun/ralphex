@@ -81,8 +81,7 @@ codex_model = gpt-5.6-sol
 # instead; commenting the line out keeps the high default)
 codex_reasoning_effort = high
 
-# codex_timeout_ms: timeout for codex execution in milliseconds
-# default: 3600000 (1 hour)
+# codex_timeout_ms: accepted for compatibility and unused by ralphex
 codex_timeout_ms = 3600000
 
 # codex_sandbox: sandbox mode for codex execution
