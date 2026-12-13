@@ -631,15 +631,16 @@ func (e *CodexExecutor) startRolloutTail(parent context.Context, sessionIDCh <-c
 
 // findRolloutFile resolves the path to codex's session-rollout JSONL file
 // for the given session id. codex stores the file under
-// ~/.codex/sessions/<year>/<month>/<day>/rollout-<timestamp>-<session-id>.jsonl
+// <codex-home>/sessions/<year>/<month>/<day>/rollout-<timestamp>-<session-id>.jsonl
+// where codex-home is $CODEX_HOME when set and non-empty, ~/.codex otherwise,
 // and may take a brief moment to create it after printing the session-id
 // banner, so we poll up to ~5s. returns "" when the file cannot be located.
 func (e *CodexExecutor) findRolloutFile(ctx context.Context, sessionID string) string {
-	home, err := os.UserHomeDir()
-	if err != nil {
+	codexHome := codexHomeDir()
+	if codexHome == "" {
 		return ""
 	}
-	pattern := filepath.Join(home, ".codex", "sessions", "*", "*", "*", "rollout-*-"+sessionID+".jsonl")
+	pattern := filepath.Join(codexHome, "sessions", "*", "*", "*", "rollout-*-"+sessionID+".jsonl")
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -656,6 +657,21 @@ func (e *CodexExecutor) findRolloutFile(ctx context.Context, sessionID string) s
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+}
+
+// codexHomeDir returns the directory codex keeps its state in: $CODEX_HOME
+// when set and non-empty, ~/.codex otherwise. this mirrors find_codex_home in
+// codex (codex-rs/utils/home-dir), so the rollout lookup follows the sessions
+// codex actually writes. returns "" when the home directory cannot be resolved.
+func codexHomeDir() string {
+	if dir := os.Getenv("CODEX_HOME"); dir != "" {
+		return dir
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".codex")
 }
 
 // tailRolloutFile follows codex's session rollout JSONL file like `tail -f`,
