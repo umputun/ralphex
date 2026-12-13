@@ -11,22 +11,6 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$SCRIPT_DIR/hg2git.sh"
 
-# find an hg repo in parent directories
-HG_REPO=""
-dir="$(pwd)"
-while [[ "$dir" != "/" ]]; do
-    if [[ -d "$dir/.hg" ]]; then
-        HG_REPO="$dir"
-        break
-    fi
-    dir="$(dirname "$dir")"
-done
-
-if [[ -z "$HG_REPO" ]]; then
-    echo "SKIP: no hg repo found, skipping live tests"
-    exit 0
-fi
-
 passed=0
 failed=0
 total=0
@@ -45,6 +29,36 @@ fail() {
         echo "        $2"
     fi
 }
+
+echo "test: check-ignore fallback with a leading-dash pattern"
+ignore_dir=$(mktemp -d)
+printf -- '-draft$\n' > "$ignore_dir/.hgignore"
+if (cd "$ignore_dir" && "$SCRIPT" check-ignore -q -- report-draft); then
+    pass "path matching a leading-dash pattern is ignored"
+else
+    fail "path matching a leading-dash pattern is reported as not ignored"
+fi
+rm -r "$ignore_dir"
+
+# find an hg repo in parent directories
+HG_REPO=""
+dir="$(pwd)"
+while [[ "$dir" != "/" ]]; do
+    if [[ -d "$dir/.hg" ]]; then
+        HG_REPO="$dir"
+        break
+    fi
+    dir="$(dirname "$dir")"
+done
+
+if [[ -z "$HG_REPO" ]]; then
+    echo "SKIP: no hg repo found, skipping live tests"
+    echo "results: $passed passed, $failed failed, $total total"
+    if [[ $failed -gt 0 ]]; then
+        exit 1
+    fi
+    exit 0
+fi
 
 echo "running hg2git.sh tests against $HG_REPO"
 echo ""

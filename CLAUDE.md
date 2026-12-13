@@ -479,6 +479,7 @@ If you're an AI agent preparing a contribution, complete this checklist:
 - [ ] Run `make test` - all tests must pass
 - [ ] Run `make lint` - fix all linter issues
 - [ ] Run `make fmt` - code is properly formatted
+- [ ] After changing a shell script, run shellcheck 0.12.0 (`git ls-files -z '*.sh' '*.bash' ':!vendor/' ':!scripts/ralphex-dk.sh' | xargs -0 shellcheck`) and the script's own `*_test.sh`; CI runs both, and no make target does
 - [ ] New code has tests with 80%+ coverage
 
 **Project Patterns:**

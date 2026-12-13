@@ -288,7 +288,7 @@ else
     fail "unicode characters lost" "got: $output"
 fi
 
-if grep -q '<angle>' < <(jq -r 'select(.type=="content_block_delta") | .delta.text' 2>/dev/null <<< "$output"); then
+if texts=$(jq -r 'select(.type=="content_block_delta") | .delta.text' 2>/dev/null <<< "$output") && grep -q '<angle>' <<< "$texts"; then
     pass "angle brackets preserved"
 else
     fail "angle brackets lost" "got: $output"
