@@ -4,8 +4,11 @@ package executor
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 	"syscall"
@@ -150,5 +153,14 @@ func readChildPID(t *testing.T, r io.Reader) int {
 // processExists checks if a process with given PID exists.
 func processExists(pid int) bool {
 	// signal 0 checks if process exists without actually sending a signal
-	return syscall.Kill(pid, 0) == nil
+	if syscall.Kill(pid, 0) != nil {
+		return false
+	}
+	// signal 0 counts unreaped zombies as live children
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return true
+	}
+	fields := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
+	return len(fields) == 0 || fields[0] != "Z"
 }
