@@ -600,8 +600,7 @@ func TestExternalBackend_HasChangesOtherThan(t *testing.T) {
 		eb, err := newExternalBackend(dir, "git")
 		require.NoError(t, err)
 
-		// git C-quotes a non-ASCII path in status --porcelain output, which used to make the
-		// plan look like somebody else's dirty file and blocked branch creation.
+		// without the unquote, the C-quoted path reads as another file and blocks branch creation
 		plansDir := filepath.Join(dir, "docs", "plans")
 		require.NoError(t, os.MkdirAll(plansDir, 0o750))
 		planFile := filepath.Join("docs", "plans", "修复登录.md")
