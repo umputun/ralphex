@@ -190,9 +190,9 @@ func (cfg Config) buildCustomExecutor(log Logger) *executor.CustomExecutor {
 var claudeMdHintOnce sync.Once
 
 // maybeEmitClaudeMdSetupHint prints a one-time hint when ~/.claude/CLAUDE.md exists
-// but ~/.codex/AGENTS.md does not. ralphex never creates the symlink itself; the
-// user owns ~/.codex/. probing errors are swallowed so a missing or unreadable
-// home directory simply suppresses the hint.
+// but AGENTS.md in the codex home ($CODEX_HOME, else ~/.codex) does not. ralphex
+// never creates the symlink itself; the user owns the codex home. probing errors are
+// swallowed so a missing or unreadable home directory simply suppresses the hint.
 func maybeEmitClaudeMdSetupHint(log Logger) {
 	claudeMdHintOnce.Do(func() {
 		home, err := os.UserHomeDir()
@@ -200,16 +200,21 @@ func maybeEmitClaudeMdSetupHint(log Logger) {
 			return
 		}
 		claudeMd := filepath.Join(home, ".claude", "CLAUDE.md")
-		codexAgents := filepath.Join(home, ".codex", "AGENTS.md")
+		codexHome := executor.CodexHomeDir()
+		codexAgents := filepath.Join(codexHome, "AGENTS.md")
 		if !fileExists(claudeMd) {
 			return
 		}
 		if fileExists(codexAgents) {
 			return
 		}
-		log.Print("hint: ~/.claude/CLAUDE.md exists but ~/.codex/AGENTS.md does not. " +
-			"to get user-level CLAUDE.md content into codex, link it: " +
-			"ln -s ~/.claude/CLAUDE.md ~/.codex/AGENTS.md")
+		target := "~/.codex/AGENTS.md"
+		if codexHome != filepath.Join(home, ".codex") {
+			target = `"` + codexAgents + `"` // quoted so a path with spaces can be pasted into a shell
+		}
+		log.Print("hint: ~/.claude/CLAUDE.md exists but %s does not. "+
+			"to get user-level CLAUDE.md content into codex, link it: "+
+			"ln -s ~/.claude/CLAUDE.md %s", target, target)
 	})
 }
 
