@@ -488,21 +488,25 @@ func TestRunner_ClaudeMdSetupHint_EmitsOnce(t *testing.T) {
 }
 
 func TestRunner_ClaudeMdSetupHint_SkippedWhenCodexAgentsMdExists(t *testing.T) {
-	home := setIsolatedHome(t)
+	for _, name := range []string{"AGENTS.md", "AGENTS.override.md"} {
+		t.Run(name, func(t *testing.T) {
+			home := setIsolatedHome(t)
 
-	claudeDir := filepath.Join(home, ".claude")
-	require.NoError(t, os.MkdirAll(claudeDir, 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(claudeDir, "CLAUDE.md"), []byte("user CLAUDE.md\n"), 0o600))
+			claudeDir := filepath.Join(home, ".claude")
+			require.NoError(t, os.MkdirAll(claudeDir, 0o750))
+			require.NoError(t, os.WriteFile(filepath.Join(claudeDir, "CLAUDE.md"), []byte("user CLAUDE.md\n"), 0o600))
 
-	codexDir := filepath.Join(home, ".codex")
-	require.NoError(t, os.MkdirAll(codexDir, 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(codexDir, "AGENTS.md"), []byte("user AGENTS.md\n"), 0o600))
+			codexDir := filepath.Join(home, ".codex")
+			require.NoError(t, os.MkdirAll(codexDir, 0o750))
+			require.NoError(t, os.WriteFile(filepath.Join(codexDir, name), []byte("user instructions\n"), 0o600))
 
-	var captured []string
-	log := newCapturingLogger(&captured)
-	maybeEmitClaudeMdSetupHint(log)
+			var captured []string
+			log := newCapturingLogger(&captured)
+			maybeEmitClaudeMdSetupHint(log)
 
-	assert.Empty(t, captured, "hint must not emit when ~/.codex/AGENTS.md already exists")
+			assert.Empty(t, captured, "hint must not emit when ~/.codex/%s already exists", name)
+		})
+	}
 }
 
 func TestRunner_ClaudeMdSetupHint_HonorsCodexHome(t *testing.T) {
