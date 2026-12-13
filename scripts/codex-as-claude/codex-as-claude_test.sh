@@ -154,7 +154,7 @@ if grep -q 'thinking' <<< "$output"; then
     fail "reasoning text leaked into output"
 elif grep -q 'file.txt' <<< "$output"; then
     fail "command_execution output leaked (CODEX_VERBOSE=0)"
-elif grep -q '"agent text"' <<< "$output"; then
+elif grep -qF '"text":"agent text\n"' <<< "$output"; then
     pass "only agent_message events emitted"
 else
     fail "agent text not found in output" "got: $output"
