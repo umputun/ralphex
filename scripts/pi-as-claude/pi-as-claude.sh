@@ -111,6 +111,7 @@ fi
 # registered immediately after mktemp so a failure in any later setup step
 # (mkfifo, prompt write) cannot leak the directory.
 tmp_dir=$(mktemp -d)
+# shellcheck disable=SC2329 # invoked by trap
 cleanup() {
     rm -rf "$tmp_dir"
 }
@@ -132,6 +133,7 @@ printf '%s' "$prompt" > "$prompt_file"
 # only exits when pi closes the FIFO — so jq runs in the background and the
 # script waits on it with the interruptible `wait` builtin.
 pi_pid=""
+# shellcheck disable=SC2329 # invoked by trap
 forward_signal() {
     if [[ -n "$pi_pid" ]]; then
         kill -TERM "$pi_pid" 2>/dev/null || true

@@ -56,7 +56,7 @@ MOCK_EOF
     echo "$mock_script"
 }
 
-mock_codex=$(create_mock_codex)
+create_mock_codex > /dev/null
 
 echo "running codex-as-claude.sh tests"
 echo ""
@@ -77,7 +77,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/signal_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q '<<<RALPHEX:ALL_TASKS_DONE>>>'; then
+if grep -q '<<<RALPHEX:ALL_TASKS_DONE>>>' <<< "$output"; then
     pass "ALL_TASKS_DONE signal preserved in output"
 else
     fail "ALL_TASKS_DONE signal not found in output" "got: $output"
@@ -106,7 +106,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/review_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "review prompt <<<RALPHEX:REVIEW_DONE>>>" 2>/dev/null)
 
-if echo "$output" | grep -q '<<<RALPHEX:REVIEW_DONE>>>'; then
+if grep -q '<<<RALPHEX:REVIEW_DONE>>>' <<< "$output"; then
     pass "REVIEW_DONE signal preserved in output"
 else
     fail "REVIEW_DONE signal not found in output" "got: $output"
@@ -150,11 +150,11 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/mixed_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q 'thinking'; then
+if grep -q 'thinking' <<< "$output"; then
     fail "reasoning text leaked into output"
-elif echo "$output" | grep -q 'file.txt'; then
+elif grep -q 'file.txt' <<< "$output"; then
     fail "command_execution output leaked (CODEX_VERBOSE=0)"
-elif echo "$output" | grep -q '"agent text"'; then
+elif grep -qF '"text":"agent text\n"' <<< "$output"; then
     pass "only agent_message events emitted"
 else
     fail "agent text not found in output" "got: $output"
@@ -170,7 +170,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/mixed_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q 'file.txt'; then
+if grep -q 'file.txt' <<< "$output"; then
     pass "command_execution output included when CODEX_VERBOSE=1"
 else
     fail "command_execution output not found (CODEX_VERBOSE=1)" "got: $output"
@@ -224,7 +224,7 @@ output=$(echo "prompt from stdin" | MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_event
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" --dangerously-skip-permissions 2>/dev/null)
 
-if echo "$output" | grep -q '"content_block_delta"'; then
+if grep -q '"content_block_delta"' <<< "$output"; then
     pass "stdin prompt produces output"
 else
     fail "wrapper failed with stdin prompt" "got: $output"

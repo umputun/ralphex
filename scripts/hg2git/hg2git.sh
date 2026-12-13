@@ -309,7 +309,7 @@ check-ignore)
             while IFS= read -r pattern; do
                 # skip empty lines, comments, and syntax directives
                 [[ -z "$pattern" || "$pattern" =~ ^# || "$pattern" =~ ^syntax: ]] && continue
-                if echo "$path" | grep -qE "$pattern" 2>/dev/null; then
+                if grep -qE -e "$pattern" <<< "$path" 2>/dev/null; then
                     exit 0  # matches an ignore pattern
                 fi
             done < .hgignore

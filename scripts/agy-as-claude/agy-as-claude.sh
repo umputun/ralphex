@@ -78,6 +78,7 @@ stdout_pipe="$tmp_dir/stdout.fifo"
 mkfifo "$stdout_pipe"
 
 # cleanup temp files on exit
+# shellcheck disable=SC2329 # invoked by trap
 cleanup() {
     rm -f "$stderr_file" "$stdout_pipe"
     rm -rf "$tmp_dir"
@@ -86,6 +87,7 @@ trap cleanup EXIT
 
 # trap SIGTERM and forward to agy child process for graceful shutdown
 agy_pid=""
+# shellcheck disable=SC2329 # invoked by trap
 forward_signal() {
     if [[ -n "$agy_pid" ]]; then
         kill -TERM "$agy_pid" 2>/dev/null || true
@@ -98,7 +100,7 @@ trap forward_signal TERM
 # CRITICAL: unset ANTIGRAVITY_* environment variables to prevent deadlock/recursion
 # when running agy within an active Antigravity agent process.
 # We also redirect stdin from /dev/null to prevent agy from blocking on stdin.
-unset ${!ANTIGRAVITY_@}
+unset "${!ANTIGRAVITY_@}"
 agy "${agy_args[@]}" < /dev/null 2>"$stderr_file" > "$stdout_pipe" &
 agy_pid=$!
 

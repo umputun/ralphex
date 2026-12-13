@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # fixtures and assertions quote markdown backticks literally
 # copilot-as-claude_docs_test.sh — validates Copilot wrapper documentation snippets.
 
 set -euo pipefail

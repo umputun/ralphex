@@ -11,22 +11,6 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$SCRIPT_DIR/hg2git.sh"
 
-# find an hg repo in parent directories
-HG_REPO=""
-dir="$(pwd)"
-while [[ "$dir" != "/" ]]; do
-    if [[ -d "$dir/.hg" ]]; then
-        HG_REPO="$dir"
-        break
-    fi
-    dir="$(dirname "$dir")"
-done
-
-if [[ -z "$HG_REPO" ]]; then
-    echo "SKIP: no hg repo found, skipping live tests"
-    exit 0
-fi
-
 passed=0
 failed=0
 total=0
@@ -45,6 +29,64 @@ fail() {
         echo "        $2"
     fi
 }
+
+echo "test: check-ignore fallback with a leading-dash pattern"
+ignore_dir=$(mktemp -d)
+printf -- '-draft$\n' > "$ignore_dir/.hgignore"
+if (cd "$ignore_dir" && "$SCRIPT" check-ignore -q -- report-draft); then
+    pass "path matching a leading-dash pattern is ignored"
+else
+    fail "path matching a leading-dash pattern is reported as not ignored"
+fi
+rm -r "$ignore_dir"
+
+hg_stub_dir=$(mktemp -d)
+cat > "$hg_stub_dir/hg" << 'EOF'
+#!/usr/bin/env bash
+if [[ "$1" == "log" ]]; then
+    printf '%s\n' "$HG_STUB_PHASE"
+    exit 0
+fi
+printf '%s\n' "$@"
+EOF
+chmod +x "$hg_stub_dir/hg"
+
+echo "test: commit with files on a draft parent amends only those files"
+if got=$(cd "$hg_stub_dir" && HG_STUB_PHASE=draft PATH="$hg_stub_dir:$PATH" "$SCRIPT" commit -m "test msg" -- .gitignore) \
+    && [[ "$got" == $'amend\n.gitignore' ]]; then
+    pass "draft parent runs hg amend .gitignore"
+else
+    fail "draft parent should run hg amend .gitignore" "got: $got"
+fi
+
+echo "test: commit with files on a public parent commits only those files"
+if got=$(cd "$hg_stub_dir" && HG_STUB_PHASE=public PATH="$hg_stub_dir:$PATH" "$SCRIPT" commit -m "test msg" -- .gitignore) \
+    && [[ "$got" == $'commit\n-m\ntest msg\n.gitignore' ]]; then
+    pass "public parent runs hg commit -m 'test msg' .gitignore"
+else
+    fail "public parent should run hg commit -m 'test msg' .gitignore" "got: $got"
+fi
+rm -r "$hg_stub_dir"
+
+# find an hg repo in parent directories
+HG_REPO=""
+dir="$(pwd)"
+while [[ "$dir" != "/" ]]; do
+    if [[ -d "$dir/.hg" ]]; then
+        HG_REPO="$dir"
+        break
+    fi
+    dir="$(dirname "$dir")"
+done
+
+if [[ -z "$HG_REPO" ]]; then
+    echo "SKIP: no hg repo found, skipping live tests"
+    echo "results: $passed passed, $failed failed, $total total"
+    if [[ $failed -gt 0 ]]; then
+        exit 1
+    fi
+    exit 0
+fi
 
 echo "running hg2git.sh tests against $HG_REPO"
 echo ""
@@ -156,36 +198,11 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# test commit -m "test" -- file1 on draft phase produces hg amend file1
-# ---------------------------------------------------------------------------
-echo "test: file-specific commit arg parsing"
-# verify the script's commit handler produces the correct hg command by
-# tracing execution with bash -x. we can't run the actual hg amend, but
-# we can verify the script reaches the right code path with correct args.
-if [[ "$current_phase" == "draft" ]]; then
-    trace_output=$(cd "$HG_REPO" && bash -x "$SCRIPT" commit -m "test msg" -- .gitignore 2>&1 || true)
-    if echo "$trace_output" | grep -q "hg amend .gitignore"; then
-        pass "draft phase: commit with files produces 'hg amend .gitignore'"
-    elif echo "$trace_output" | grep -q "hg amend"; then
-        fail "draft phase: hg amend called without file args" "expected 'hg amend .gitignore'"
-    else
-        fail "draft phase: expected hg amend in trace" "got: $(echo "$trace_output" | tail -5)"
-    fi
-elif [[ "$current_phase" == "public" ]]; then
-    trace_output=$(cd "$HG_REPO" && bash -x "$SCRIPT" commit -m "test msg" -- .gitignore 2>&1 || true)
-    if echo "$trace_output" | grep -q 'hg commit -m .* .gitignore'; then
-        pass "public phase: commit with files produces 'hg commit -m msg .gitignore'"
-    else
-        fail "public phase: expected hg commit with file args" "got: $(echo "$trace_output" | tail -5)"
-    fi
-fi
-
-# ---------------------------------------------------------------------------
 # test worktree exits 1 with error message
 # ---------------------------------------------------------------------------
 echo "test: worktree add exits with error"
 worktree_stderr=$(cd "$HG_REPO" && "$SCRIPT" worktree add /tmp/test-wt 2>&1) || true
-if echo "$worktree_stderr" | grep -q "worktree not supported"; then
+if grep -q "worktree not supported" <<< "$worktree_stderr"; then
     pass "worktree outputs error message to stderr"
 else
     fail "worktree should output 'not supported' error" "got: $worktree_stderr"

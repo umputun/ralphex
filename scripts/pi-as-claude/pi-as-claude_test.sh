@@ -89,13 +89,13 @@ rm -f "$TMPDIR_TEST/pi_args" "$TMPDIR_TEST/pi_prompt"
 run_wrapper -p "test prompt" >/dev/null 2>&1
 
 recorded=$(cat "$TMPDIR_TEST/pi_args")
-if echo "$recorded" | grep -q -- "--mode json"; then
+if grep -q -- "--mode json" <<< "$recorded"; then
     pass "pi invoked with --mode json"
 else
     fail "pi not invoked with --mode json" "args: $recorded"
 fi
 
-if echo "$recorded" | grep -q -- "--print"; then
+if grep -q -- "--print" <<< "$recorded"; then
     pass "pi invoked with --print"
 else
     fail "pi not invoked with --print" "args: $recorded"
@@ -108,7 +108,7 @@ else
 fi
 
 # the prompt must NOT appear on argv (avoids the per-arg length cap)
-if echo "$recorded" | grep -q -- "test prompt"; then
+if grep -q -- "test prompt" <<< "$recorded"; then
     fail "prompt leaked onto argv" "args: $recorded"
 else
     pass "prompt absent from argv"
@@ -123,7 +123,7 @@ rm -f "$TMPDIR_TEST/pi_args"
 run_wrapper --model "anthropic/claude-x" -p "test prompt" >/dev/null 2>&1
 
 recorded=$(cat "$TMPDIR_TEST/pi_args")
-if echo "$recorded" | grep -q -- "--model anthropic/claude-x"; then
+if grep -q -- "--model anthropic/claude-x" <<< "$recorded"; then
     pass "--model forwarded to pi"
 else
     fail "--model not forwarded" "args: $recorded"
@@ -141,7 +141,7 @@ MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     bash "$WRAPPER" -p "test prompt" >/dev/null 2>&1
 
 recorded=$(cat "$TMPDIR_TEST/pi_args")
-if echo "$recorded" | grep -q -- "--model google/gemini-x"; then
+if grep -q -- "--model google/gemini-x" <<< "$recorded"; then
     pass "PI_MODEL used as --model when flag absent"
 else
     fail "PI_MODEL not used" "args: $recorded"
@@ -155,7 +155,7 @@ MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     bash "$WRAPPER" --model "anthropic/claude-x" -p "test prompt" >/dev/null 2>&1
 
 recorded=$(cat "$TMPDIR_TEST/pi_args")
-if echo "$recorded" | grep -q -- "--model anthropic/claude-x" && ! echo "$recorded" | grep -q -- "google/gemini-x"; then
+if grep -q -- "--model anthropic/claude-x" <<< "$recorded" && ! grep -q -- "google/gemini-x" <<< "$recorded"; then
     pass "--model flag overrides PI_MODEL"
 else
     fail "--model did not override PI_MODEL" "args: $recorded"
@@ -165,7 +165,7 @@ fi
 rm -f "$TMPDIR_TEST/pi_args"
 run_wrapper -p "test prompt" >/dev/null 2>&1
 recorded=$(cat "$TMPDIR_TEST/pi_args")
-if echo "$recorded" | grep -q -- "--model"; then
+if grep -q -- "--model" <<< "$recorded"; then
     fail "--model present when no model configured" "args: $recorded"
 else
     pass "--model omitted when no model configured"
@@ -183,7 +183,7 @@ MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     bash "$WRAPPER" -p "test prompt" >/dev/null 2>&1
 
 recorded=$(cat "$TMPDIR_TEST/pi_args")
-if echo "$recorded" | grep -q -- "--provider anthropic"; then
+if grep -q -- "--provider anthropic" <<< "$recorded"; then
     pass "PI_PROVIDER forwarded as --provider"
 else
     fail "PI_PROVIDER not forwarded" "args: $recorded"
@@ -193,7 +193,7 @@ fi
 rm -f "$TMPDIR_TEST/pi_args"
 run_wrapper -p "test prompt" >/dev/null 2>&1
 recorded=$(cat "$TMPDIR_TEST/pi_args")
-if echo "$recorded" | grep -q -- "--provider"; then
+if grep -q -- "--provider" <<< "$recorded"; then
     fail "--provider present when PI_PROVIDER unset" "args: $recorded"
 else
     pass "--provider omitted when PI_PROVIDER unset"
@@ -211,14 +211,14 @@ MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     bash "$WRAPPER" -p "test prompt" >/dev/null 2>&1
 
 recorded=$(cat "$TMPDIR_TEST/pi_args")
-if echo "$recorded" | grep -q -- "--nolo-mode full"; then
+if grep -q -- "--nolo-mode full" <<< "$recorded"; then
     pass "PI_EXTRA_ARGS appended to pi invocation"
 else
     fail "PI_EXTRA_ARGS not appended" "args: $recorded"
 fi
 
 # no positional prompt is appended after the extra args anymore (prompt is on stdin)
-if echo "$recorded" | grep -q -- "test prompt"; then
+if grep -q -- "test prompt" <<< "$recorded"; then
     fail "prompt leaked onto argv after PI_EXTRA_ARGS" "args: $recorded"
 else
     pass "no positional prompt appended after PI_EXTRA_ARGS"
@@ -228,7 +228,7 @@ fi
 rm -f "$TMPDIR_TEST/pi_args"
 run_wrapper -p "test prompt" >/dev/null 2>&1
 recorded=$(cat "$TMPDIR_TEST/pi_args")
-if echo "$recorded" | grep -q -- "--nolo-mode"; then
+if grep -q -- "--nolo-mode" <<< "$recorded"; then
     fail "extra args present when PI_EXTRA_ARGS unset" "args: $recorded"
 else
     pass "no extra args when PI_EXTRA_ARGS unset"
@@ -255,7 +255,7 @@ for level in off minimal low medium high xhigh max; do
     rm -f "$TMPDIR_TEST/pi_args"
     run_wrapper --effort "$level" -p "test prompt" >/dev/null 2>&1
     recorded=$(cat "$TMPDIR_TEST/pi_args")
-    if echo "$recorded" | grep -q -- "--thinking $level"; then
+    if grep -q -- "--thinking $level" <<< "$recorded"; then
         pass "effort '$level' mapped to --thinking $level"
     else
         fail "effort '$level' not mapped" "args: $recorded"
@@ -266,7 +266,7 @@ done
 rm -f "$TMPDIR_TEST/pi_args"
 run_wrapper --effort weird-level -p "test prompt" >/dev/null 2>&1
 recorded=$(cat "$TMPDIR_TEST/pi_args")
-if echo "$recorded" | grep -q -- "--thinking weird-level"; then
+if grep -q -- "--thinking weird-level" <<< "$recorded"; then
     pass "unrecognized effort value passed through to --thinking"
 else
     fail "unrecognized effort value not passed through" "args: $recorded"
@@ -284,7 +284,7 @@ MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     bash "$WRAPPER" -p "test prompt" >/dev/null 2>&1
 
 recorded=$(cat "$TMPDIR_TEST/pi_args")
-if echo "$recorded" | grep -q -- "--thinking medium"; then
+if grep -q -- "--thinking medium" <<< "$recorded"; then
     pass "PI_THINKING used as --thinking when flag absent"
 else
     fail "PI_THINKING not used" "args: $recorded"
@@ -298,7 +298,7 @@ MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     bash "$WRAPPER" --effort high -p "test prompt" >/dev/null 2>&1
 
 recorded=$(cat "$TMPDIR_TEST/pi_args")
-if echo "$recorded" | grep -q -- "--thinking high" && ! echo "$recorded" | grep -q -- "--thinking medium"; then
+if grep -q -- "--thinking high" <<< "$recorded" && ! grep -q -- "--thinking medium" <<< "$recorded"; then
     pass "--effort overrides PI_THINKING"
 else
     fail "--effort did not override PI_THINKING" "args: $recorded"
@@ -308,7 +308,7 @@ fi
 rm -f "$TMPDIR_TEST/pi_args"
 run_wrapper -p "test prompt" >/dev/null 2>&1
 recorded=$(cat "$TMPDIR_TEST/pi_args")
-if echo "$recorded" | grep -q -- "--thinking"; then
+if grep -q -- "--thinking" <<< "$recorded"; then
     fail "--thinking present when no effort configured" "args: $recorded"
 else
     pass "--thinking omitted when no effort configured"
@@ -320,7 +320,7 @@ fi
 echo "test: prompt via -p flag"
 
 output=$(run_wrapper -p "test prompt" 2>/dev/null)
-if echo "$output" | grep -q '"content_block_delta"'; then
+if grep -q '"content_block_delta"' <<< "$output"; then
     pass "-p prompt produces output"
 else
     fail "-p prompt produced no output" "got: $output"
@@ -335,7 +335,7 @@ output=$(echo "prompt from stdin" | MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_event
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" --dangerously-skip-permissions --output-format stream-json 2>/dev/null)
 
-if echo "$output" | grep -q '"content_block_delta"'; then
+if grep -q '"content_block_delta"' <<< "$output"; then
     pass "stdin prompt produces output"
 else
     fail "stdin prompt produced no output" "got: $output"
@@ -375,7 +375,7 @@ fi
 echo "test: unknown flags ignored"
 
 output=$(run_wrapper --dangerously-skip-permissions --output-format stream-json --verbose -p "test prompt" 2>/dev/null)
-if echo "$output" | grep -q '"content_block_delta"'; then
+if grep -q '"content_block_delta"' <<< "$output"; then
     pass "unknown flags ignored, output produced normally"
 else
     fail "wrapper failed with unknown flags" "got: $output"
@@ -463,7 +463,7 @@ else
 fi
 
 # session header is skipped (not emitted as a delta)
-if echo "$output" | grep -q "abc"; then
+if grep -q "abc" <<< "$output"; then
     fail "session header leaked into output" "got: $output"
 else
     pass "session header skipped"
@@ -532,7 +532,7 @@ output_multi=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/multiturn_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 multi_results=$(echo "$output_multi" | grep -c '"result"')
-if echo "$output_multi" | grep -q "first turn" && echo "$output_multi" | grep -q "second turn" \
+if grep -q "first turn" <<< "$output_multi" && grep -q "second turn" <<< "$output_multi" \
     && [[ "$multi_results" -eq 3 ]]; then
     pass "multi-turn stream preserves text from all turns (N+1 results)"
 else
@@ -557,13 +557,13 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/tool_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q "agent text"; then
+if grep -q "agent text" <<< "$output"; then
     pass "assistant text emitted with tool events present"
 else
     fail "assistant text missing" "got: $output"
 fi
 
-if echo "$output" | grep -q "\[tool\]"; then
+if grep -q "\[tool\]" <<< "$output"; then
     fail "tool events leaked (PI_VERBOSE=0)" "got: $output"
 else
     pass "tool events skipped (PI_VERBOSE=0)"
@@ -589,7 +589,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/tool_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q "tool_execution_start" && echo "$output" | grep -q "bash"; then
+if grep -q "tool_execution_start" <<< "$output" && grep -q "bash" <<< "$output"; then
     pass "tool events included when PI_VERBOSE=1"
 else
     fail "tool events not included (PI_VERBOSE=1)" "got: $output"
@@ -656,7 +656,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/garbage_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q "after garbage"; then
+if grep -q "after garbage" <<< "$output"; then
     pass "translation continues past invalid JSON lines"
 else
     fail "invalid JSON aborted translation" "got: $output"
@@ -701,14 +701,14 @@ MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     bash "$WRAPPER" -p "please review <<<RALPHEX:REVIEW_DONE>>>" >/dev/null 2>&1
 
 sent_prompt=$(cat "$TMPDIR_TEST/pi_prompt")
-if echo "$sent_prompt" | grep -q "Ralphex review adapter for pi"; then
+if grep -q "Ralphex review adapter for pi" <<< "$sent_prompt"; then
     pass "review adapter text prepended for review prompts"
 else
     fail "review adapter text not prepended" "got: $sent_prompt"
 fi
 
 # original review signal preserved in the prompt passed to pi
-if echo "$sent_prompt" | grep -q "<<<RALPHEX:REVIEW_DONE>>>"; then
+if grep -q "<<<RALPHEX:REVIEW_DONE>>>" <<< "$sent_prompt"; then
     pass "REVIEW_DONE signal preserved in adapted prompt"
 else
     fail "REVIEW_DONE signal lost" "got: $sent_prompt"
@@ -718,7 +718,7 @@ fi
 rm -f "$TMPDIR_TEST/pi_prompt"
 run_wrapper -p "just a task prompt" >/dev/null 2>&1
 sent_prompt=$(cat "$TMPDIR_TEST/pi_prompt")
-if echo "$sent_prompt" | grep -q "Ralphex review adapter"; then
+if grep -q "Ralphex review adapter" <<< "$sent_prompt"; then
     fail "adapter wrongly injected for non-review prompt" "got: $sent_prompt"
 else
     pass "non-review prompt left unmodified"
@@ -738,7 +738,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/signal_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q "<<<RALPHEX:ALL_TASKS_DONE>>>"; then
+if grep -q "<<<RALPHEX:ALL_TASKS_DONE>>>" <<< "$output"; then
     pass "ralphex signal preserved in translated output"
 else
     fail "ralphex signal lost in translation" "got: $output"
@@ -856,14 +856,14 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q -- "<<<RALPHEX:ALL_TASKS_DONE>>>"; then
+if grep -q -- "<<<RALPHEX:ALL_TASKS_DONE>>>" <<< "$output"; then
     fail "stderr signal token leaked intact into output" "got: $output"
 else
     pass "stderr signal token neutralized (no intact <<<RALPHEX:...>>>)"
 fi
 
 # the line is still emitted (just with the token broken), so error context survives
-if echo "$output" | grep -q "appeared in pi diagnostics"; then
+if grep -q "appeared in pi diagnostics" <<< "$output"; then
     pass "neutralized stderr line still emitted"
 else
     fail "neutralized stderr line dropped entirely" "got: $output"

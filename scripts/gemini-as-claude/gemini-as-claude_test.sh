@@ -11,6 +11,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WRAPPER="$SCRIPT_DIR/gemini-as-claude.sh"
 TMPDIR_TEST=$(mktemp -d)
+export TMPDIR_TEST
 trap 'rm -rf "$TMPDIR_TEST"' EXIT
 
 passed=0
@@ -56,7 +57,7 @@ MOCK_EOF
     echo "$mock_script"
 }
 
-mock_gemini=$(create_mock_gemini)
+create_mock_gemini > /dev/null
 
 echo "running gemini-as-claude.sh tests"
 echo ""
@@ -77,7 +78,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/signal_events.txt" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q '<<<RALPHEX:ALL_TASKS_DONE>>>'; then
+if grep -q '<<<RALPHEX:ALL_TASKS_DONE>>>' <<< "$output"; then
     pass "ALL_TASKS_DONE signal preserved in output"
 else
     fail "ALL_TASKS_DONE signal not found in output" "got: $output"
@@ -105,7 +106,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/review_events.txt" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "review prompt <<<RALPHEX:REVIEW_DONE>>>" 2>/dev/null)
 
-if echo "$output" | grep -q '<<<RALPHEX:REVIEW_DONE>>>'; then
+if grep -q '<<<RALPHEX:REVIEW_DONE>>>' <<< "$output"; then
     pass "REVIEW_DONE signal preserved in output"
 else
     fail "REVIEW_DONE signal not found in output" "got: $output"
@@ -125,7 +126,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/failed_events.txt" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q '<<<RALPHEX:TASK_FAILED>>>'; then
+if grep -q '<<<RALPHEX:TASK_FAILED>>>' <<< "$output"; then
     pass "TASK_FAILED signal preserved in output"
 else
     fail "TASK_FAILED signal not found in output" "got: $output"
@@ -212,7 +213,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q 'rate limit exceeded'; then
+if grep -q 'rate limit exceeded' <<< "$output"; then
     pass "stderr content emitted in output stream"
 else
     fail "stderr content not found in output" "got: $output"
@@ -261,12 +262,12 @@ chmod +x "$TMPDIR_TEST/gemini_slow"
 cp "$TMPDIR_TEST/gemini_slow" "$TMPDIR_TEST/gemini"
 
 # run wrapper in background, send SIGTERM after gemini starts
-PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "slow prompt" >"$TMPDIR_TEST/sigterm_output" 2>&1 &
 wrapper_pid=$!
 
 # wait for gemini to write its PID (up to 3 seconds)
-for i in $(seq 1 30); do
+for _ in $(seq 1 30); do
     if [[ -f "$TMPDIR_TEST/gemini_pid" ]]; then
         break
     fi
@@ -366,7 +367,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" --dangerously-skip-permissions --output-format stream-json --verbose -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q '"content_block_delta"'; then
+if grep -q '"content_block_delta"' <<< "$output"; then
     pass "unknown flags ignored, output produced normally"
 else
     fail "wrapper failed with unknown flags" "got: $output"
@@ -407,7 +408,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "$large_prompt" 2>/dev/null)
 
-if echo "$output" | grep -q '"content_block_delta"'; then
+if grep -q '"content_block_delta"' <<< "$output"; then
     pass "large prompt (5500 chars) handled correctly"
 else
     fail "wrapper failed with large prompt" "got: $output"
@@ -431,12 +432,12 @@ chmod +x "$TMPDIR_TEST/gemini"
 
 MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     GEMINI_MODEL="gemini-1.5-pro" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/gemini_args" ]]; then
     recorded_args=$(cat "$TMPDIR_TEST/gemini_args")
-    if echo "$recorded_args" | grep -q -- "--model gemini-1.5-pro"; then
+    if grep -q -- "--model gemini-1.5-pro" <<< "$recorded_args"; then
         pass "GEMINI_MODEL passed as --model flag"
     else
         fail "GEMINI_MODEL not passed correctly" "args: $recorded_args"
@@ -450,12 +451,12 @@ rm -f "$TMPDIR_TEST/gemini_args"
 
 MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     GEMINI_MODEL="" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/gemini_args" ]]; then
     recorded_args=$(cat "$TMPDIR_TEST/gemini_args")
-    if echo "$recorded_args" | grep -q -- "--model"; then
+    if grep -q -- "--model" <<< "$recorded_args"; then
         fail "--model passed when GEMINI_MODEL is empty" "args: $recorded_args"
     else
         pass "--model omitted when GEMINI_MODEL is empty"
@@ -484,12 +485,12 @@ chmod +x "$TMPDIR_TEST/gemini"
 
 rm -f "$TMPDIR_TEST/captured_prompt"
 MOCK_STDOUT_FILE="$TMPDIR_TEST/review_events.txt" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "review prompt <<<RALPHEX:REVIEW_DONE>>>" >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/captured_prompt" ]]; then
     captured=$(cat "$TMPDIR_TEST/captured_prompt")
-    if echo "$captured" | grep -q 'Ralphex review adapter for Gemini'; then
+    if grep -q 'Ralphex review adapter for Gemini' <<< "$captured"; then
         pass "review adapter prepended to review prompt"
     else
         fail "review adapter not prepended" "prompt: $captured"
@@ -501,12 +502,12 @@ fi
 # verify adapter is NOT prepended for non-review prompts
 rm -f "$TMPDIR_TEST/captured_prompt"
 MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "regular task prompt" >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/captured_prompt" ]]; then
     captured=$(cat "$TMPDIR_TEST/captured_prompt")
-    if echo "$captured" | grep -q 'Ralphex review adapter'; then
+    if grep -q 'Ralphex review adapter' <<< "$captured"; then
         fail "review adapter should NOT be prepended for non-review prompt" "prompt: $captured"
     else
         pass "review adapter not prepended for non-review prompt"
@@ -560,7 +561,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/malformed_events.txt" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q 'valid line'; then
+if grep -q 'valid line' <<< "$output"; then
     pass "valid events processed despite malformed lines"
 else
     fail "valid events lost due to malformed input" "got: $output"
@@ -583,7 +584,7 @@ output=$(echo "prompt from stdin" | MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_event
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" --dangerously-skip-permissions --output-format stream-json 2>/dev/null)
 
-if echo "$output" | grep -q '"content_block_delta"'; then
+if grep -q '"content_block_delta"' <<< "$output"; then
     pass "stdin prompt produces output"
 else
     fail "wrapper failed with stdin prompt" "got: $output"
