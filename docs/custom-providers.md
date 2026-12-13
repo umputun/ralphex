@@ -49,7 +49,7 @@ Under `--codex` ralphex automatically prepends a section-level orchestration dir
 
 ### User-level CLAUDE.md
 
-`--pass-claude-md` enables project-level `./CLAUDE.md` discovery only. For user-level `~/.claude/CLAUDE.md`, ralphex never writes to the user's codex home (`$CODEX_HOME` when set, else `~/.codex/`). At first `--codex --pass-claude-md` run, if `~/.claude/CLAUDE.md` exists and `AGENTS.md` in the codex home does not, ralphex prints a one-time hint suggesting `ln -s ~/.claude/CLAUDE.md ~/.codex/AGENTS.md` (with the `$CODEX_HOME` path when that is set) and continues. The user opts in by running the command themselves.
+`--pass-claude-md` enables project-level `./CLAUDE.md` discovery only. For user-level `~/.claude/CLAUDE.md`, ralphex never writes to the user's codex home (`$CODEX_HOME` when set, else `~/.codex/`). At first `--codex --pass-claude-md` run, if `~/.claude/CLAUDE.md` exists and the codex home has neither `AGENTS.md` nor `AGENTS.override.md`, ralphex prints a one-time hint suggesting `ln -s ~/.claude/CLAUDE.md ~/.codex/AGENTS.md` (with the `$CODEX_HOME` path when that is set) and continues. The user opts in by running the command themselves.
 
 ## How it works (`claude_command` wrapper path)
 
