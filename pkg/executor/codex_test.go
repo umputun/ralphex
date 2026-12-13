@@ -1961,6 +1961,7 @@ func TestCodexExecutor_findRolloutFile(t *testing.T) {
 		// plant the same session under both roots: the one codex actually
 		// writes (CODEX_HOME) must win over the default ~/.codex copy.
 		write := func(root string) string {
+			t.Helper()
 			dir := filepath.Join(root, "sessions", "2026", "12", "13")
 			require.NoError(t, os.MkdirAll(dir, 0o750))
 			path := filepath.Join(dir, "rollout-2026-12-13T09-00-00-"+sessionID+".jsonl")
