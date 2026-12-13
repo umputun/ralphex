@@ -57,6 +57,7 @@ prompt=$(cat "$prompt_file")
 
 # build final config with permissions. Model and reasoning are passed through
 # opencode's CLI flags because --variant is the supported one-shot effort selector.
+# shellcheck disable=SC2089 # JSON quotes are data, never re-parsed by the shell
 base_config='{"permission":{"*":"allow"}}'
 
 # merge with existing OPENCODE_CONFIG_CONTENT if set
@@ -65,6 +66,7 @@ if [[ -n "${OPENCODE_CONFIG_CONTENT:-}" ]]; then
 else
     OPENCODE_CONFIG_CONTENT="$base_config"
 fi
+# shellcheck disable=SC2090 # see base_config above
 export OPENCODE_CONFIG_CONTENT
 
 cmd=(opencode run)

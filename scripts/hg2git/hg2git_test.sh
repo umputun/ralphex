@@ -164,16 +164,16 @@ echo "test: file-specific commit arg parsing"
 # we can verify the script reaches the right code path with correct args.
 if [[ "$current_phase" == "draft" ]]; then
     trace_output=$(cd "$HG_REPO" && bash -x "$SCRIPT" commit -m "test msg" -- .gitignore 2>&1 || true)
-    if echo "$trace_output" | grep -q "hg amend .gitignore"; then
+    if grep -q "hg amend .gitignore" <<< "$trace_output"; then
         pass "draft phase: commit with files produces 'hg amend .gitignore'"
-    elif echo "$trace_output" | grep -q "hg amend"; then
+    elif grep -q "hg amend" <<< "$trace_output"; then
         fail "draft phase: hg amend called without file args" "expected 'hg amend .gitignore'"
     else
         fail "draft phase: expected hg amend in trace" "got: $(echo "$trace_output" | tail -5)"
     fi
 elif [[ "$current_phase" == "public" ]]; then
     trace_output=$(cd "$HG_REPO" && bash -x "$SCRIPT" commit -m "test msg" -- .gitignore 2>&1 || true)
-    if echo "$trace_output" | grep -q 'hg commit -m .* .gitignore'; then
+    if grep -q 'hg commit -m .* .gitignore' <<< "$trace_output"; then
         pass "public phase: commit with files produces 'hg commit -m msg .gitignore'"
     else
         fail "public phase: expected hg commit with file args" "got: $(echo "$trace_output" | tail -5)"
@@ -185,7 +185,7 @@ fi
 # ---------------------------------------------------------------------------
 echo "test: worktree add exits with error"
 worktree_stderr=$(cd "$HG_REPO" && "$SCRIPT" worktree add /tmp/test-wt 2>&1) || true
-if echo "$worktree_stderr" | grep -q "worktree not supported"; then
+if grep -q "worktree not supported" <<< "$worktree_stderr"; then
     pass "worktree outputs error message to stderr"
 else
     fail "worktree should output 'not supported' error" "got: $worktree_stderr"

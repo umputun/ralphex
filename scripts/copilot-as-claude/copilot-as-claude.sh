@@ -82,6 +82,7 @@ progress_file_from_prompt() {
     files=(.ralphex/progress/progress-plan*.txt)
     shopt -u nullglob
     if [[ ${#files[@]} -gt 0 ]]; then
+        # shellcheck disable=SC2012 # progress-plan*.txt names come from ralphex, no newlines
         latest=$(ls -t "${files[@]}" 2>/dev/null | head -1 || true)
         if [[ -n "$latest" ]]; then
             printf '%s' "$latest"
@@ -158,6 +159,7 @@ mkfifo "$stdout_pipe"
 printf '%s' "$prompt" > "$prompt_file"
 touch "$plan_write_marker"
 
+# shellcheck disable=SC2329 # invoked by trap
 cleanup() {
     rm -f "$stderr_file" "$prompt_file" "$stdout_pipe" "$plan_write_marker"
     rm -rf "$tmp_dir"
@@ -175,6 +177,7 @@ trap cleanup EXIT
 
 copilot_pid=""
 term_requested=0
+# shellcheck disable=SC2329 # invoked by trap
 forward_signal() {
     term_requested=1
     if [[ -n "$copilot_pid" ]]; then

@@ -11,6 +11,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WRAPPER="$SCRIPT_DIR/opencode-as-claude.sh"
 TMPDIR_TEST=$(mktemp -d)
+export TMPDIR_TEST
 trap 'rm -rf "$TMPDIR_TEST"' EXIT
 
 passed=0
@@ -56,7 +57,7 @@ MOCK_EOF
     echo "$mock_script"
 }
 
-mock_opencode=$(create_mock_opencode)
+create_mock_opencode > /dev/null
 
 echo "running opencode-as-claude.sh tests"
 echo ""
@@ -78,7 +79,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/signal_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q '<<<RALPHEX:ALL_TASKS_DONE>>>'; then
+if grep -q '<<<RALPHEX:ALL_TASKS_DONE>>>' <<< "$output"; then
     pass "ALL_TASKS_DONE signal preserved in output"
 else
     fail "ALL_TASKS_DONE signal not found in output" "got: $output"
@@ -106,7 +107,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/review_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "review prompt <<<RALPHEX:REVIEW_DONE>>>" 2>/dev/null)
 
-if echo "$output" | grep -q '<<<RALPHEX:REVIEW_DONE>>>'; then
+if grep -q '<<<RALPHEX:REVIEW_DONE>>>' <<< "$output"; then
     pass "REVIEW_DONE signal preserved in output"
 else
     fail "REVIEW_DONE signal not found in output" "got: $output"
@@ -126,7 +127,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/failed_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q '<<<RALPHEX:TASK_FAILED>>>'; then
+if grep -q '<<<RALPHEX:TASK_FAILED>>>' <<< "$output"; then
     pass "TASK_FAILED signal preserved in output"
 else
     fail "TASK_FAILED signal not found in output" "got: $output"
@@ -215,7 +216,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q 'rate limit exceeded'; then
+if grep -q 'rate limit exceeded' <<< "$output"; then
     pass "stderr content emitted in output stream"
 else
     fail "stderr content not found in output" "got: $output"
@@ -243,7 +244,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q 'API Error:'; then
+if grep -q 'API Error:' <<< "$output"; then
     pass "API Error pattern preserved for detection"
 else
     fail "API Error pattern not found" "got: $output"
@@ -281,13 +282,13 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/special_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q 'café'; then
+if grep -q 'café' <<< "$output"; then
     pass "unicode characters preserved"
 else
     fail "unicode characters lost" "got: $output"
 fi
 
-if echo "$output" | jq -r 'select(.type=="content_block_delta") | .delta.text' 2>/dev/null | grep -q '<angle>'; then
+if grep -q '<angle>' < <(jq -r 'select(.type=="content_block_delta") | .delta.text' 2>/dev/null <<< "$output"); then
     pass "angle brackets preserved"
 else
     fail "angle brackets lost" "got: $output"
@@ -311,12 +312,12 @@ chmod +x "$TMPDIR_TEST/opencode_slow"
 cp "$TMPDIR_TEST/opencode_slow" "$TMPDIR_TEST/opencode"
 
 # run wrapper in background, send SIGTERM after opencode starts
-PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "slow prompt" >"$TMPDIR_TEST/sigterm_output" 2>&1 &
 wrapper_pid=$!
 
 # wait for opencode to write its PID (up to 3 seconds)
-for i in $(seq 1 30); do
+for _ in $(seq 1 30); do
     if [[ -f "$TMPDIR_TEST/opencode_pid" ]]; then
         break
     fi
@@ -406,7 +407,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" --dangerously-skip-permissions --output-format stream-json --verbose -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q '"content_block_delta"'; then
+if grep -q '"content_block_delta"' <<< "$output"; then
     pass "unknown flags ignored, output produced normally"
 else
     fail "wrapper failed with unknown flags" "got: $output"
@@ -447,7 +448,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "$large_prompt" 2>/dev/null)
 
-if echo "$output" | grep -q '"content_block_delta"'; then
+if grep -q '"content_block_delta"' <<< "$output"; then
     pass "large prompt (5500 chars) handled correctly"
 else
     fail "wrapper failed with large prompt" "got: $output"
@@ -472,17 +473,17 @@ chmod +x "$TMPDIR_TEST/opencode"
 MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.jsonl" \
     OPENCODE_MODEL="openai/gpt-4o" \
     OPENCODE_VARIANT="high" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/opencode_args" ]]; then
     recorded_args=$(cat "$TMPDIR_TEST/opencode_args")
-    if echo "$recorded_args" | grep -q -- "--model openai/gpt-4o"; then
+    if grep -q -- "--model openai/gpt-4o" <<< "$recorded_args"; then
         pass "OPENCODE_MODEL passed as --model flag"
     else
         fail "OPENCODE_MODEL not passed correctly" "args: $recorded_args"
     fi
-    if echo "$recorded_args" | grep -q -- "--variant high"; then
+    if grep -q -- "--variant high" <<< "$recorded_args"; then
         pass "OPENCODE_VARIANT passed as --variant flag"
     else
         fail "OPENCODE_VARIANT not passed correctly" "args: $recorded_args"
@@ -496,12 +497,12 @@ rm -f "$TMPDIR_TEST/opencode_args"
 MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.jsonl" \
     OPENCODE_MODEL="" \
     OPENCODE_EFFORT="medium" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/opencode_args" ]]; then
     recorded_args=$(cat "$TMPDIR_TEST/opencode_args")
-    if echo "$recorded_args" | grep -q -- "--variant medium"; then
+    if grep -q -- "--variant medium" <<< "$recorded_args"; then
         pass "OPENCODE_EFFORT passed as --variant flag"
     else
         fail "OPENCODE_EFFORT not passed correctly" "args: $recorded_args"
@@ -513,12 +514,12 @@ rm -f "$TMPDIR_TEST/opencode_args"
 MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.jsonl" \
     OPENCODE_MODEL="" \
     OPENCODE_REASONING="low" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/opencode_args" ]]; then
     recorded_args=$(cat "$TMPDIR_TEST/opencode_args")
-    if echo "$recorded_args" | grep -q -- "--variant low"; then
+    if grep -q -- "--variant low" <<< "$recorded_args"; then
         pass "OPENCODE_REASONING passed as --variant flag"
     else
         fail "OPENCODE_REASONING not passed correctly" "args: $recorded_args"
@@ -530,12 +531,12 @@ rm -f "$TMPDIR_TEST/opencode_args"
 MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.jsonl" \
     OPENCODE_MODEL="env-model" \
     OPENCODE_VARIANT="env-variant" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" --model cli-model --effort low -p "test prompt" >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/opencode_args" ]]; then
     recorded_args=$(cat "$TMPDIR_TEST/opencode_args")
-    if echo "$recorded_args" | grep -q -- "--model cli-model" && echo "$recorded_args" | grep -q -- "--variant low"; then
+    if grep -q -- "--model cli-model" <<< "$recorded_args" && grep -q -- "--variant low" <<< "$recorded_args"; then
         pass "CLI --model/--effort override env defaults"
     else
         fail "CLI --model/--effort not passed correctly" "args: $recorded_args"
@@ -544,20 +545,20 @@ fi
 
 # verify missing CLI flag values are rejected instead of consuming the next flag
 output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.jsonl" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" --model --effort high -p "test prompt" 2>&1) && status=0 || status=$?
 
-if [[ $status -ne 0 ]] && echo "$output" | grep -q -- "--model requires a non-empty value"; then
+if [[ $status -ne 0 ]] && grep -q -- "--model requires a non-empty value" <<< "$output"; then
     pass "missing --model value is rejected"
 else
     fail "missing --model value should fail" "status: $status output: $output"
 fi
 
 output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.jsonl" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" --effort= -p "test prompt" 2>&1) && status=0 || status=$?
 
-if [[ $status -ne 0 ]] && echo "$output" | grep -q -- "--effort requires a non-empty value"; then
+if [[ $status -ne 0 ]] && grep -q -- "--effort requires a non-empty value" <<< "$output"; then
     pass "empty --effort value is rejected"
 else
     fail "empty --effort value should fail" "status: $status output: $output"
@@ -581,17 +582,17 @@ chmod +x "$TMPDIR_TEST/opencode"
 MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.jsonl" \
     OPENCODE_MODEL="" \
     OPENCODE_VARIANT="" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/opencode_args" ]]; then
     recorded_args=$(cat "$TMPDIR_TEST/opencode_args")
-    if echo "$recorded_args" | grep -q -- "--model"; then
+    if grep -q -- "--model" <<< "$recorded_args"; then
         fail "--model passed when OPENCODE_MODEL is empty" "args: $recorded_args"
     else
         pass "--model omitted when OPENCODE_MODEL is empty"
     fi
-    if echo "$recorded_args" | grep -q -- "--variant"; then
+    if grep -q -- "--variant" <<< "$recorded_args"; then
         fail "--variant passed when OPENCODE_VARIANT is empty" "args: $recorded_args"
     else
         pass "--variant omitted when OPENCODE_VARIANT is empty"
@@ -611,7 +612,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/signal_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q '\[step started\]'; then
+if grep -q '\[step started\]' <<< "$output"; then
     pass "step_start event included with OPENCODE_VERBOSE=1"
 else
     fail "step_start event missing with OPENCODE_VERBOSE=1" "got: $output"
@@ -627,14 +628,14 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/signal_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q '\[step started\]'; then
+if grep -q '\[step started\]' <<< "$output"; then
     fail "step_start event should be excluded with OPENCODE_VERBOSE=0" "got: $output"
 else
     pass "step_start event excluded with OPENCODE_VERBOSE=0"
 fi
 
 # also verify that the raw JSON line itself is not leaked
-if echo "$output" | grep -q '"type":"step_start"'; then
+if grep -q '"type":"step_start"' <<< "$output"; then
     fail "raw step_start JSON should not leak with OPENCODE_VERBOSE=0" "got: $output"
 else
     pass "raw step_start JSON suppressed with OPENCODE_VERBOSE=0"
@@ -650,7 +651,7 @@ stderr_out=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/signal_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>&1 >/dev/null)
 
-if echo "$stderr_out" | grep -q 'warning.*OPENCODE_VERBOSE'; then
+if grep -q 'warning.*OPENCODE_VERBOSE' <<< "$stderr_out"; then
     pass "invalid OPENCODE_VERBOSE produces warning"
 else
     fail "no warning for invalid OPENCODE_VERBOSE" "stderr: $stderr_out"
@@ -676,12 +677,12 @@ chmod +x "$TMPDIR_TEST/opencode"
 
 rm -f "$TMPDIR_TEST/captured_prompt"
 MOCK_STDOUT_FILE="$TMPDIR_TEST/review_events.jsonl" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "review prompt <<<RALPHEX:REVIEW_DONE>>>" >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/captured_prompt" ]]; then
     captured=$(cat "$TMPDIR_TEST/captured_prompt")
-    if echo "$captured" | grep -q 'Ralphex review adapter for OpenCode'; then
+    if grep -q 'Ralphex review adapter for OpenCode' <<< "$captured"; then
         pass "review adapter prepended to review prompt"
     else
         fail "review adapter not prepended" "prompt: $captured"
@@ -693,12 +694,12 @@ fi
 # verify adapter is NOT prepended for non-review prompts
 rm -f "$TMPDIR_TEST/captured_prompt"
 MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.jsonl" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "regular task prompt" >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/captured_prompt" ]]; then
     captured=$(cat "$TMPDIR_TEST/captured_prompt")
-    if echo "$captured" | grep -q 'Ralphex review adapter'; then
+    if grep -q 'Ralphex review adapter' <<< "$captured"; then
         fail "review adapter should NOT be prepended for non-review prompt" "prompt: $captured"
     else
         pass "review adapter not prepended for non-review prompt"
@@ -757,7 +758,7 @@ chmod +x "$TMPDIR_TEST/opencode"
 rm -f "$TMPDIR_TEST/captured_config_content"
 MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.jsonl" \
     OPENCODE_CONFIG_CONTENT="" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/captured_config_content" ]]; then
@@ -779,7 +780,7 @@ echo "test: auto-allow permissions — merge with existing"
 rm -f "$TMPDIR_TEST/captured_config_content"
 MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.jsonl" \
     OPENCODE_CONFIG_CONTENT='{"model":"test/model"}' \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/captured_config_content" ]]; then
@@ -812,7 +813,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/malformed_events.jsonl" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" 2>/dev/null)
 
-if echo "$output" | grep -q 'valid line'; then
+if grep -q 'valid line' <<< "$output"; then
     pass "valid events processed despite malformed lines"
 else
     fail "valid events lost due to malformed input" "got: $output"
@@ -835,7 +836,7 @@ output=$(echo "prompt from stdin" | MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_event
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" --dangerously-skip-permissions --output-format stream-json 2>/dev/null)
 
-if echo "$output" | grep -q '"content_block_delta"'; then
+if grep -q '"content_block_delta"' <<< "$output"; then
     pass "stdin prompt produces output"
 else
     fail "wrapper failed with stdin prompt" "got: $output"

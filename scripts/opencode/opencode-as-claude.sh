@@ -134,6 +134,7 @@ OPENCODE_CONFIG_CONTENT=$(printf '%s\n' "$OPENCODE_CONFIG_CONTENT" | jq -c --arg
 export OPENCODE_CONFIG_CONTENT
 
 # cleanup temp files on exit
+# shellcheck disable=SC2329 # invoked by trap
 cleanup() {
     rm -f "$stderr_file" "$stdout_pipe"
     rm -rf "$tmp_dir"
@@ -142,6 +143,7 @@ trap cleanup EXIT
 
 # trap SIGTERM and forward to opencode child process for graceful shutdown
 opencode_pid=""
+# shellcheck disable=SC2329 # invoked by trap
 forward_signal() {
     if [[ -n "$opencode_pid" ]]; then
         kill -TERM "$opencode_pid" 2>/dev/null || true

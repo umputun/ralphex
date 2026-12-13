@@ -70,6 +70,7 @@ stdout_pipe="$tmp_dir/stdout.fifo"
 mkfifo "$stdout_pipe"
 
 # cleanup temp files on exit
+# shellcheck disable=SC2329 # invoked by trap
 cleanup() {
     rm -f "$stderr_file" "$stdout_pipe"
     rm -rf "$tmp_dir"
@@ -78,6 +79,7 @@ trap cleanup EXIT
 
 # trap SIGTERM and forward to gemini child process for graceful shutdown
 gemini_pid=""
+# shellcheck disable=SC2329 # invoked by trap
 forward_signal() {
     if [[ -n "$gemini_pid" ]]; then
         kill -TERM "$gemini_pid" 2>/dev/null || true

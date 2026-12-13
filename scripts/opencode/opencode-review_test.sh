@@ -60,7 +60,7 @@ echo ""
 # ---------------------------------------------------------------------------
 echo "test: no arguments"
 output=$(run_script 2>&1) || true
-if echo "$output" | grep -q "prompt file not provided"; then
+if grep -q "prompt file not provided" <<< "$output"; then
     pass "exits with prompt file error"
 else
     fail "expected prompt file error" "got: $output"
@@ -71,7 +71,7 @@ fi
 # ---------------------------------------------------------------------------
 echo "test: missing prompt file"
 output=$(run_script /tmp/nonexistent-file-xyz 2>&1) || true
-if echo "$output" | grep -q "prompt file not provided or not found"; then
+if grep -q "prompt file not provided or not found" <<< "$output"; then
     pass "exits with file not found error"
 else
     fail "expected file not found error" "got: $output"
@@ -97,7 +97,7 @@ else
     pass "config has no agent block"
 fi
 
-if echo "$args" | grep -q "\-\-model"; then
+if grep -q "\-\-model" <<< "$args"; then
     fail "should not pass --model flag when empty" "got: $args"
 else
     pass "no --model flag"
@@ -117,13 +117,13 @@ else
     pass "config has no agent block"
 fi
 
-if echo "$args" | grep -q "\-\-variant"; then
+if grep -q "\-\-variant" <<< "$args"; then
     fail "should not pass --variant flag" "got: $args"
 else
     pass "no --variant flag"
 fi
 
-if echo "$args" | grep -q "\-\-model test-model"; then
+if grep -q "\-\-model test-model" <<< "$args"; then
     pass "--model flag passed"
 else
     fail "expected --model test-model in args" "got: $args"
@@ -143,13 +143,13 @@ else
     pass "config has no agent block"
 fi
 
-if echo "$args" | grep -q "\-\-model"; then
+if grep -q "\-\-model" <<< "$args"; then
     fail "should not pass --model flag" "got: $args"
 else
     pass "no --model flag"
 fi
 
-if echo "$args" | grep -q "\-\-variant high"; then
+if grep -q "\-\-variant high" <<< "$args"; then
     pass "--variant flag passed"
 else
     fail "expected --variant high in args" "got: $args"
@@ -169,13 +169,13 @@ else
     pass "config has no agent block"
 fi
 
-if echo "$args" | grep -q "\-\-model my-model"; then
+if grep -q "\-\-model my-model" <<< "$args"; then
     pass "--model flag passed"
 else
     fail "expected --model my-model in args" "got: $args"
 fi
 
-if echo "$args" | grep -q "\-\-variant medium"; then
+if grep -q "\-\-variant medium" <<< "$args"; then
     pass "--variant flag passed"
 else
     fail "expected --variant medium in args" "got: $args"
@@ -189,7 +189,7 @@ output=$(OPENCODE_REVIEW_MODEL="env-model" OPENCODE_REVIEW_VARIANT="env-variant"
     run_script --model cli-model --effort high "$prompt_file")
 args=$(echo "$output" | grep "^ARGS:" | sed 's/^ARGS://')
 
-if echo "$args" | grep -q "\-\-model cli-model" && echo "$args" | grep -q "\-\-variant high"; then
+if grep -q "\-\-model cli-model" <<< "$args" && grep -q "\-\-variant high" <<< "$args"; then
     pass "CLI --model/--effort override env defaults"
 else
     fail "CLI --model/--effort not passed correctly" "got: $args"
@@ -200,14 +200,14 @@ fi
 # ---------------------------------------------------------------------------
 echo "test: missing CLI flag values are rejected"
 output=$(run_script --model --effort high "$prompt_file" 2>&1) && status=0 || status=$?
-if [[ $status -ne 0 ]] && echo "$output" | grep -q -- "--model requires a non-empty value"; then
+if [[ $status -ne 0 ]] && grep -q -- "--model requires a non-empty value" <<< "$output"; then
     pass "missing --model value is rejected"
 else
     fail "missing --model value should fail" "status: $status output: $output"
 fi
 
 output=$(run_script --variant= "$prompt_file" 2>&1) && status=0 || status=$?
-if [[ $status -ne 0 ]] && echo "$output" | grep -q -- "--variant requires a non-empty value"; then
+if [[ $status -ne 0 ]] && grep -q -- "--variant requires a non-empty value" <<< "$output"; then
     pass "empty --variant value is rejected"
 else
     fail "empty --variant value should fail" "status: $status output: $output"
@@ -241,7 +241,7 @@ else
     fail "missing permissions after merge" "got: $config"
 fi
 
-if echo "$args" | grep -q "\-\-model merge-model"; then
+if grep -q "\-\-model merge-model" <<< "$args"; then
     pass "merged model passed as CLI flag"
 else
     fail "missing model CLI flag after merge" "got: $args"
@@ -254,7 +254,7 @@ echo "test: prompt content passed to opencode"
 output=$(OPENCODE_REVIEW_MODEL="" OPENCODE_REVIEW_REASONING="" run_script "$prompt_file")
 args=$(echo "$output" | grep "^ARGS:" | sed 's/^ARGS://')
 
-if echo "$args" | grep -q "review this code"; then
+if grep -q "review this code" <<< "$args"; then
     pass "prompt content passed as argument"
 else
     fail "prompt content not found in args" "got: $args"

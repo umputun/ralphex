@@ -19,7 +19,7 @@ seed_claude_plugins() {
         case "$(basename "$entry")" in
             marketplaces|repos|plugin-catalog-cache.json|known_marketplaces.json) continue ;;
         esac
-        cp -rL "$entry" "$dest"/ 2>/dev/null || true
+        cp -RL "$entry" "$dest"/ 2>/dev/null || true
     done
 }
 
@@ -131,7 +131,7 @@ seed_claude_home() {
     fi
     # essential directories (symlinked in dotfiles setups)
     for d in commands skills hooks agents; do
-        [ -d "$src/$d" ] && cp -rL "$src/$d" "$dest/" 2>/dev/null || true
+        [ -d "$src/$d" ] && cp -RL "$src/$d" "$dest/" 2>/dev/null || true
     done
     seed_claude_plugins "$src/plugins" "$dest/plugins"
 }
@@ -152,7 +152,7 @@ seed_codex_home() {
         if [ "$name" = "auth.json" ] && [ "$auth_bound" = 1 ]; then
             continue
         fi
-        cp -rL "$entry" "$dest/$name" 2>/dev/null || true
+        cp -RL "$entry" "$dest/$name" 2>/dev/null || true
     done
 }
 

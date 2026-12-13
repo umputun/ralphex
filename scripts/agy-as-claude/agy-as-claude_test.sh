@@ -11,6 +11,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WRAPPER="$SCRIPT_DIR/agy-as-claude.sh"
 TMPDIR_TEST=$(mktemp -d)
+export TMPDIR_TEST
 trap 'rm -rf "$TMPDIR_TEST"' EXIT
 
 passed=0
@@ -56,7 +57,7 @@ MOCK_EOF
     echo "$mock_script"
 }
 
-mock_agy=$(create_mock_agy)
+create_mock_agy > /dev/null
 
 echo "running agy-as-claude.sh tests"
 echo ""
@@ -77,7 +78,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/signal_events.txt" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" < /dev/null 2>/dev/null)
 
-if echo "$output" | grep -q '<<<RALPHEX:ALL_TASKS_DONE>>>'; then
+if grep -q '<<<RALPHEX:ALL_TASKS_DONE>>>' <<< "$output"; then
     pass "ALL_TASKS_DONE signal preserved in output"
 else
     fail "ALL_TASKS_DONE signal not found in output" "got: $output"
@@ -105,7 +106,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/review_events.txt" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "review prompt <<<RALPHEX:REVIEW_DONE>>>" < /dev/null 2>/dev/null)
 
-if echo "$output" | grep -q '<<<RALPHEX:REVIEW_DONE>>>'; then
+if grep -q '<<<RALPHEX:REVIEW_DONE>>>' <<< "$output"; then
     pass "REVIEW_DONE signal preserved in output"
 else
     fail "REVIEW_DONE signal not found in output" "got: $output"
@@ -125,7 +126,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/failed_events.txt" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" < /dev/null 2>/dev/null)
 
-if echo "$output" | grep -q '<<<RALPHEX:TASK_FAILED>>>'; then
+if grep -q '<<<RALPHEX:TASK_FAILED>>>' <<< "$output"; then
     pass "TASK_FAILED signal preserved in output"
 else
     fail "TASK_FAILED signal not found in output" "got: $output"
@@ -212,7 +213,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" < /dev/null 2>/dev/null)
 
-if echo "$output" | grep -q 'rate limit exceeded'; then
+if grep -q 'rate limit exceeded' <<< "$output"; then
     pass "stderr content emitted in output stream"
 else
     fail "stderr content not found in output" "got: $output"
@@ -261,12 +262,12 @@ chmod +x "$TMPDIR_TEST/agy_slow"
 cp "$TMPDIR_TEST/agy_slow" "$TMPDIR_TEST/agy"
 
 # run wrapper in background, send SIGTERM after agy starts
-PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "slow prompt" < /dev/null >"$TMPDIR_TEST/sigterm_output" 2>&1 &
 wrapper_pid=$!
 
 # wait for agy to write its PID (up to 3 seconds)
-for i in $(seq 1 30); do
+for _ in $(seq 1 30); do
     if [[ -f "$TMPDIR_TEST/agy_pid" ]]; then
         break
     fi
@@ -366,7 +367,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" --dangerously-skip-permissions --output-format stream-json --verbose -p "test prompt" < /dev/null 2>/dev/null)
 
-if echo "$output" | grep -q '"content_block_delta"'; then
+if grep -q '"content_block_delta"' <<< "$output"; then
     pass "unknown flags ignored, output produced normally"
 else
     fail "wrapper failed with unknown flags" "got: $output"
@@ -407,7 +408,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "$large_prompt" < /dev/null 2>/dev/null)
 
-if echo "$output" | grep -q '"content_block_delta"'; then
+if grep -q '"content_block_delta"' <<< "$output"; then
     pass "large prompt (5500 chars) handled correctly"
 else
     fail "wrapper failed with large prompt" "got: $output"
@@ -435,7 +436,7 @@ ANTIGRAVITY_LS_ADDRESS="localhost:1234" \
 ANTIGRAVITY_CSRF_TOKEN="test-csrf" \
 ANTIGRAVITY_PROJECT_ID="test-proj" \
 ANTIGRAVITY_FUTURE_VAR="synthetic" \
-PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" < /dev/null >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/captured_env" ]]; then
@@ -471,12 +472,12 @@ chmod +x "$TMPDIR_TEST/agy"
 
 rm -f "$TMPDIR_TEST/captured_prompt"
 MOCK_STDOUT_FILE="$TMPDIR_TEST/review_events.txt" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "review prompt <<<RALPHEX:REVIEW_DONE>>>" < /dev/null >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/captured_prompt" ]]; then
     captured=$(cat "$TMPDIR_TEST/captured_prompt")
-    if echo "$captured" | grep -q 'Ralphex review adapter for Antigravity'; then
+    if grep -q 'Ralphex review adapter for Antigravity' <<< "$captured"; then
         pass "review adapter prepended to review prompt"
     else
         fail "review adapter not prepended" "prompt: $captured"
@@ -488,12 +489,12 @@ fi
 # verify adapter is NOT prepended for non-review prompts
 rm -f "$TMPDIR_TEST/captured_prompt"
 MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "regular task prompt" < /dev/null >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/captured_prompt" ]]; then
     captured=$(cat "$TMPDIR_TEST/captured_prompt")
-    if echo "$captured" | grep -q 'Ralphex review adapter'; then
+    if grep -q 'Ralphex review adapter' <<< "$captured"; then
         fail "review adapter should NOT be prepended for non-review prompt" "prompt: $captured"
     else
         pass "review adapter not prepended for non-review prompt"
@@ -522,12 +523,12 @@ chmod +x "$TMPDIR_TEST/agy"
 
 rm -f "$TMPDIR_TEST/captured_args"
 MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" < /dev/null >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/captured_args" ]]; then
     captured=$(cat "$TMPDIR_TEST/captured_args")
-    if echo "$captured" | grep -q '^--print-timeout$'; then
+    if grep -q '^--print-timeout$' <<< "$captured"; then
         pass "--print-timeout flag passed to agy"
     else
         fail "--print-timeout flag not passed to agy" "args: $captured"
@@ -562,12 +563,12 @@ fi
 rm -f "$TMPDIR_TEST/captured_args"
 MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
     AGY_PRINT_TIMEOUT="30m" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" < /dev/null >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/captured_args" ]]; then
     captured=$(cat "$TMPDIR_TEST/captured_args")
-    if echo "$captured" | grep -q '^30m$'; then
+    if grep -q '^30m$' <<< "$captured"; then
         pass "AGY_PRINT_TIMEOUT env var honored"
     else
         fail "AGY_PRINT_TIMEOUT env var not used" "args: $captured"
@@ -580,12 +581,12 @@ fi
 rm -f "$TMPDIR_TEST/captured_args"
 unset AGY_PRINT_TIMEOUT 2>/dev/null || true
 MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_events.txt" \
-    PATH="$TMPDIR_TEST:$PATH" TMPDIR_TEST="$TMPDIR_TEST" \
+    PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" < /dev/null >/dev/null 2>&1
 
 if [[ -f "$TMPDIR_TEST/captured_args" ]]; then
     captured=$(cat "$TMPDIR_TEST/captured_args")
-    if echo "$captured" | grep -q '^2h$'; then
+    if grep -q '^2h$' <<< "$captured"; then
         pass "default AGY_PRINT_TIMEOUT is 2h"
     else
         fail "default AGY_PRINT_TIMEOUT is not 2h" "args: $captured"
@@ -641,7 +642,7 @@ output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/malformed_events.txt" \
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" -p "test prompt" < /dev/null 2>/dev/null)
 
-if echo "$output" | grep -q 'valid line'; then
+if grep -q 'valid line' <<< "$output"; then
     pass "valid events processed despite malformed lines"
 else
     fail "valid events lost due to malformed input" "got: $output"
@@ -664,7 +665,7 @@ output=$(echo "prompt from stdin" | MOCK_STDOUT_FILE="$TMPDIR_TEST/minimal_event
     PATH="$TMPDIR_TEST:$PATH" \
     bash "$WRAPPER" --dangerously-skip-permissions --output-format stream-json 2>/dev/null)
 
-if echo "$output" | grep -q '"content_block_delta"'; then
+if grep -q '"content_block_delta"' <<< "$output"; then
     pass "stdin prompt produces output"
 else
     fail "wrapper failed with stdin prompt" "got: $output"

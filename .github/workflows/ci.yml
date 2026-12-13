@@ -48,6 +48,14 @@ jobs:
           # without a commit touching the repo
           version: v2.13.0
 
+      # pinned for the same reason as golangci-lint; ralphex-dk.sh is a python script with a .sh name
+      - name: shellcheck
+        run: |
+          curl -fsSL -o /tmp/shellcheck.tar.xz https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
+          echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  /tmp/shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/shellcheck.tar.xz -C /tmp
+          git ls-files -z 'scripts/*.sh' ':!scripts/ralphex-dk.sh' | xargs -0 /tmp/shellcheck-v0.12.0/shellcheck
+
       - name: install goveralls
         run: go install github.com/mattn/goveralls@latest
 
