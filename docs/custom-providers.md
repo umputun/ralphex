@@ -30,11 +30,11 @@ ralphex -E ANTHROPIC_BASE_URL=https://gateway.example.com -E ANTHROPIC_AUTH_TOKE
 
 **Model IDs.** Gateways often use their own model names (for example `anthropic/claude-sonnet-5-5`), and Claude Code's built-in IDs then fail with a model-not-found error. Map the `opus`, `sonnet`, `haiku` and `fable` aliases to the gateway's names with `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `ANTHROPIC_DEFAULT_FABLE_MODEL`, set in the environment or passed with `-E` the same way; this also covers review agents that pick a model in their frontmatter. A gateway name in `--task-model`, `--review-model` or `--plan-model` (or the matching config options) works too, because its model part goes to claude's `--model` as written. ralphex splits those values at the first colon to read an effort level, so a gateway ID that contains a colon has to go through the `ANTHROPIC_DEFAULT_*_MODEL` variables instead.
 
-**Gateways that take an API key.** Some gateways expect `ANTHROPIC_API_KEY` (the `x-api-key` header) instead of a bearer token. ralphex removes `ANTHROPIC_API_KEY` from the claude environment by default; add `--preserve-anthropic-api-key` (or `preserve_anthropic_api_key = true`) to keep it.
+**Gateways that take an API key.** Some gateways expect `ANTHROPIC_API_KEY` (the `x-api-key` header) instead of a bearer token. ralphex removes `ANTHROPIC_API_KEY` from the claude environment by default; add `--preserve-anthropic-api-key` (or `preserve_anthropic_api_key = true`) to keep it. With the Docker wrapper, also forward the key by name with `-E ANTHROPIC_API_KEY`, since only variables named in `-E` or `RALPHEX_EXTRA_ENV` reach the container.
 
 **Scope.** These variables route only the Claude phases. External codex review still runs through codex and its own configuration.
 
-**Docker wrapper limitation.** The wrapper checks for a Claude Code login on the host (`~/.claude` or `$CLAUDE_CONFIG_DIR`, and on macOS the keychain or `.credentials.json` in that directory) before it starts the container, even when the gateway handles authentication. Once Claude Code runs, it sends the gateway token in place of that login, but the login has to exist for the wrapper to start.
+**Docker wrapper limitation.** The wrapper refuses to start unless `~/.claude` (or `$CLAUDE_CONFIG_DIR`) exists on the host, and on macOS it also needs a keychain entry or a `.credentials.json` file in that directory. This applies even when the gateway handles authentication. The wrapper checks only that these are present, not that they hold a working login, so on Linux an empty directory (`mkdir -p ~/.claude`) is enough; once Claude Code runs, it sends the gateway token.
 
 ## Codex executor mode (`--codex`) — native codex path
 
