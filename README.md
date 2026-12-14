@@ -1142,6 +1142,8 @@ When running ralphex in Docker, your script must be accessible inside the contai
 
 The `claude_command` and `claude_args` config options let you replace Claude Code with any CLI that produces compatible `stream-json` output. This means codex, GitHub Copilot CLI, Gemini CLI, local LLMs, or any other tool can drive task execution and review phases — you just need a wrapper script that translates the tool's output format. Use `--claude-command` and `--claude-args` to choose a wrapper for a single run without changing config.
 
+To keep Claude Code and only route its requests through an Anthropic-compatible gateway, no wrapper is needed: set `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` (with the Docker wrapper, pass them with `-E`). See [Anthropic-compatible gateways](https://github.com/umputun/ralphex/blob/master/docs/custom-providers.md#anthropic-compatible-gateways-no-wrapper-needed) for model IDs and other details.
+
 Working examples are included:
 
 - [`scripts/codex-as-claude/codex-as-claude.sh`](https://github.com/umputun/ralphex/blob/master/scripts/codex-as-claude/codex-as-claude.sh) wraps codex to produce Claude-compatible events

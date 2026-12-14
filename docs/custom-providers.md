@@ -2,7 +2,39 @@
 
 ralphex uses Claude Code as the primary agent for task execution and code reviews. The `claude_command` and `claude_args` configuration options allow replacing Claude Code with any CLI tool that produces compatible output — codex, Gemini CLI, local LLMs, or custom scripts. The same provider can also be selected per run with `--claude-command` and `--claude-args`.
 
-**For codex specifically, use the first-class `--codex` flag** described in the next section when you want codex to be the primary executor. The `claude_command` wrapper path remains supported for backwards compatibility and for tools without first-class integration (Gemini, Copilot, OpenCode, local LLMs).
+**For codex specifically, use the first-class `--codex` flag** described below when you want codex to be the primary executor. The `claude_command` wrapper path remains supported for backwards compatibility and for tools without first-class integration (Gemini, Copilot, OpenCode, local LLMs).
+
+To keep Claude Code and only send its requests to an Anthropic-compatible gateway, no wrapper is needed; see the next section.
+
+## Anthropic-compatible gateways (no wrapper needed)
+
+A gateway that speaks the Anthropic API, such as a LiteLLM proxy, a corporate LLM gateway or a self-hosted relay, needs no wrapper: Claude Code talks to it natively once told where it is. ralphex passes its own environment to the claude process, removing only Claude Code's per-session markers and `ANTHROPIC_API_KEY` (see below), so the standard Claude Code variables reach it unchanged:
+
+- `ANTHROPIC_BASE_URL` - the gateway endpoint
+- `ANTHROPIC_AUTH_TOKEN` - the gateway credential, sent as a bearer token. Without it, requests still go to the gateway but carry the saved claude.ai login
+
+Running ralphex directly:
+
+```bash
+export ANTHROPIC_BASE_URL=https://gateway.example.com
+export ANTHROPIC_AUTH_TOKEN=<gateway token>
+ralphex docs/plans/feature.md
+```
+
+With the Docker wrapper, pass both with `-E` (or `RALPHEX_EXTRA_ENV`). Give the token by name only, so docker inherits its value from the host environment and it never appears on the docker command line:
+
+```bash
+export ANTHROPIC_AUTH_TOKEN=<gateway token>
+ralphex -E ANTHROPIC_BASE_URL=https://gateway.example.com -E ANTHROPIC_AUTH_TOKEN docs/plans/feature.md
+```
+
+**Model IDs.** Gateways often use their own model names (for example `anthropic/claude-sonnet-5-5`), and Claude Code's built-in IDs then fail with a model-not-found error. Map the `opus`, `sonnet`, `haiku` and `fable` aliases to the gateway's names with `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `ANTHROPIC_DEFAULT_FABLE_MODEL`, set in the environment or passed with `-E` the same way; this also covers review agents that pick a model in their frontmatter. A gateway name in `--task-model`, `--review-model` or `--plan-model` (or the matching config options) works too, because its model part goes to claude's `--model` as written. ralphex splits those values at the first colon to read an effort level, so a gateway ID that contains a colon has to go through the `ANTHROPIC_DEFAULT_*_MODEL` variables instead.
+
+**Gateways that take an API key.** Some gateways expect `ANTHROPIC_API_KEY` (the `x-api-key` header) instead of a bearer token. ralphex removes `ANTHROPIC_API_KEY` from the claude environment by default; add `--preserve-anthropic-api-key` (or `preserve_anthropic_api_key = true`) to keep it.
+
+**Scope.** These variables route only the Claude phases. External codex review still runs through codex and its own configuration.
+
+**Docker wrapper limitation.** The wrapper checks for a Claude Code login on the host (`~/.claude` or `$CLAUDE_CONFIG_DIR`, and on macOS the keychain or `.credentials.json` in that directory) before it starts the container, even when the gateway handles authentication. Once Claude Code runs, it sends the gateway token in place of that login, but the login has to exist for the wrapper to start.
 
 ## Codex executor mode (`--codex`) — native codex path
 
