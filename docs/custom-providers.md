@@ -415,7 +415,7 @@ ralphex appends `--model <m>` / `--effort <e>` per phase. The wrapper forwards `
 |---|---|
 | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | passed through verbatim |
 
-pi does not fail on a level it cannot honor, so an effort ralphex forwards is not necessarily the one that runs. `max` needs pi 0.80.6 or newer: older releases print a warning and run at their own default level instead. Any pi version clamps the level to what the selected model exposes. The wrapper replays pi's stderr after the run ends, so that warning appears in the log only once the work is done.
+pi does not fail on a level it cannot honor, so an effort ralphex forwards is not necessarily the one that runs. `max` needs pi 0.80.6 or newer: older releases print a warning and run at their own default level instead. Any pi version clamps the level to what the selected model exposes. The wrapper replays pi's stderr after the run ends, so that warning appears in the log only once the work is done. pi 0.99.0 and newer record the level each response ran at, and the wrapper compares it with the requested one: on the first response that ran at a different level it writes `warning: pi ran at thinking level <effective>, not the requested <requested>` to the log. The warning comes after that response, not before the run starts, and older pi releases do not report the level, so they get no warning.
 
 ### Event translation
 

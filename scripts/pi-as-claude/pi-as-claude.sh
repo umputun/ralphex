@@ -74,7 +74,8 @@ model="$model_flag"
 # pi accepts off|minimal|low|medium|high|xhigh|max; ralphex's effort levels pass
 # through verbatim. pi does not reject an unknown level - it warns and keeps its
 # own default - and it clamps a known level to what the model exposes, so the
-# level that runs may differ from the one requested.
+# level that runs may differ from the one requested. the translation below warns
+# when pi reports running at a different level.
 thinking=""
 if [[ -n "$effort_flag" ]]; then
     thinking="$effort_flag" # passthrough; see the note above on pi's handling
@@ -170,6 +171,14 @@ pi_pid=$!
 #   tool_execution_start/update/end -> keepalive (or "[tool] ..." line with PI_VERBOSE=1)
 #   session header, queue_update, compaction_*, auto_retry_*  -> keepalive
 #   turn_end / agent_end                                      -> flush buffer, then result
+#   first assistant message_end whose thinkingLevel differs from the requested level
+#                                                             -> one warning line
+#
+# pi 0.99.0+ stamps each assistant message with the thinking level it ran at, after
+# clamping to the model, so the mismatch shows only once a response has finished;
+# older pi omits the field and gets no warning. the warning is its own block and
+# leaves the text buffer alone, so it never splits a buffered signal, and a
+# `<<<RALPHEX:` token in the quoted level is neutralized as on the stderr path.
 #
 # the whole stream is fed to one jq process (foreach over `inputs`); `fromjson?` skips
 # malformed lines and `objects` skips scalar/array JSON (indexing a scalar would abort
@@ -178,23 +187,29 @@ pi_pid=$!
 #
 # jq runs in the background with an interruptible `wait` so the TERM trap can fire
 # while pi is alive (a foreground jq would defer the trap until pi exits).
-jq -Rcn --unbuffered --argjson verbose "$PI_VERBOSE" '
+jq -Rcn --unbuffered --argjson verbose "$PI_VERBOSE" --arg requested "$thinking" '
     def emit($t): {type: "content_block_delta", delta: {type: "text_delta", text: $t}};
     def flush:    if .buf != "" then [emit(.buf + "\n")] else [] end;
     foreach ((inputs | fromjson? | objects), {type: "__eof__"}) as $e (
-        {buf: "", out: []};
+        {buf: "", out: [], warned: false};
         if $e.type == "message_update"
            and (($e.assistantMessageEvent | objects | .type) // "") == "text_delta" then
             ((.buf + (($e.assistantMessageEvent.delta // "") | tostring)) | split("\n")) as $parts
-            | {buf: $parts[-1], out: ($parts[0:-1] | map(emit(. + "\n")))}
+            | .buf = $parts[-1] | .out = ($parts[0:-1] | map(emit(. + "\n")))
         elif ((($e.type | strings) // "") | startswith("tool_execution_")) and $verbose == 1 then
-            {buf: .buf, out: [emit("[tool] " + $e.type + " " + (($e.toolName // "") | tostring) + "\n")]}
+            .out = [emit("[tool] " + $e.type + " " + (($e.toolName // "") | tostring) + "\n")]
+        elif $e.type == "message_end" and $requested != "" and (.warned | not)
+           and (($e.message | objects | .role) // "") == "assistant"
+           and ((($e.message.thinkingLevel | strings) // $requested) != $requested) then
+            .warned = true
+            | .out = [emit("warning: pi ran at thinking level " + $e.message.thinkingLevel
+                + ", not the requested " + $requested + "\n" | gsub("<<<RALPHEX:"; "<<< RALPHEX:"))]
         elif $e.type == "turn_end" or $e.type == "agent_end" then
-            {buf: "", out: (flush + [{type: "result", result: ""}])}
+            .out = (flush + [{type: "result", result: ""}]) | .buf = ""
         elif $e.type == "__eof__" then
-            {buf: "", out: flush}
+            .out = flush | .buf = ""
         else
-            {buf: .buf, out: [emit("")]}
+            .out = [emit("")]
         end;
         .out[]
     )
