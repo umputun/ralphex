@@ -40,7 +40,7 @@ ralphex docs/plans/feature.md
 
 Alternatively, disable extensions entirely with `export PI_EXTRA_ARGS="--no-extensions"`, or remove the gating extension while running ralphex.
 
-**Model and effort:** ralphex appends `--model <m>` / `--effort <e>` per phase. `--model` is forwarded to pi's `--model`; `--effort` maps to pi's `--thinking` (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` pass through verbatim). `max` needs pi 0.80.6 or newer. pi does not reject a level it cannot honor: an older release warns and runs at its own default, and any pi clamps the level to what the selected model exposes, so check the effective level rather than assuming the requested one took effect.
+**Model and effort:** ralphex appends `--model <m>` / `--effort <e>` per phase. `--model` is forwarded to pi's `--model`; `--effort` maps to pi's `--thinking` (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` pass through verbatim). `max` needs pi 0.80.6 or newer. pi does not reject a level it cannot honor: an older release warns and runs at its own default, and any pi clamps the level to what the selected model exposes. With pi 0.99.0 or newer the wrapper reports the first response that ran at a different level as `warning: pi ran at thinking level <effective>, not the requested <requested>`; older pi does not report the level, so check it there yourself.
 
 ## Testing
 

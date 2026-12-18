@@ -170,6 +170,12 @@ pi_pid=$!
 #   tool_execution_start/update/end -> keepalive (or "[tool] ..." line with PI_VERBOSE=1)
 #   session header, queue_update, compaction_*, auto_retry_*  -> keepalive
 #   turn_end / agent_end                                      -> flush buffer, then result
+#   first assistant message_end whose thinkingLevel differs from the requested level
+#                                                             -> one warning line
+#
+# pi 0.99.0+ reports the clamped level at message_end, while a signal may still be
+# buffered, so the warning is a separate block; its quoted level is neutralized as
+# on the stderr path.
 #
 # the whole stream is fed to one jq process (foreach over `inputs`); `fromjson?` skips
 # malformed lines and `objects` skips scalar/array JSON (indexing a scalar would abort
@@ -178,23 +184,29 @@ pi_pid=$!
 #
 # jq runs in the background with an interruptible `wait` so the TERM trap can fire
 # while pi is alive (a foreground jq would defer the trap until pi exits).
-jq -Rcn --unbuffered --argjson verbose "$PI_VERBOSE" '
+jq -Rcn --unbuffered --argjson verbose "$PI_VERBOSE" --arg requested "$thinking" '
     def emit($t): {type: "content_block_delta", delta: {type: "text_delta", text: $t}};
     def flush:    if .buf != "" then [emit(.buf + "\n")] else [] end;
     foreach ((inputs | fromjson? | objects), {type: "__eof__"}) as $e (
-        {buf: "", out: []};
+        {buf: "", out: [], warned: false};
         if $e.type == "message_update"
            and (($e.assistantMessageEvent | objects | .type) // "") == "text_delta" then
             ((.buf + (($e.assistantMessageEvent.delta // "") | tostring)) | split("\n")) as $parts
-            | {buf: $parts[-1], out: ($parts[0:-1] | map(emit(. + "\n")))}
+            | .buf = $parts[-1] | .out = ($parts[0:-1] | map(emit(. + "\n")))
         elif ((($e.type | strings) // "") | startswith("tool_execution_")) and $verbose == 1 then
-            {buf: .buf, out: [emit("[tool] " + $e.type + " " + (($e.toolName // "") | tostring) + "\n")]}
+            .out = [emit("[tool] " + $e.type + " " + (($e.toolName // "") | tostring) + "\n")]
+        elif $e.type == "message_end" and $requested != "" and (.warned | not)
+           and (($e.message | objects | .role) // "") == "assistant"
+           and ((($e.message.thinkingLevel | strings) // $requested) != $requested) then
+            .warned = true
+            | .out = [emit("warning: pi ran at thinking level " + $e.message.thinkingLevel
+                + ", not the requested " + $requested + "\n" | gsub("<<<RALPHEX:"; "<<< RALPHEX:"))]
         elif $e.type == "turn_end" or $e.type == "agent_end" then
-            {buf: "", out: (flush + [{type: "result", result: ""}])}
+            .out = (flush + [{type: "result", result: ""}]) | .buf = ""
         elif $e.type == "__eof__" then
-            {buf: "", out: flush}
+            .out = flush | .buf = ""
         else
-            {buf: .buf, out: [emit("")]}
+            .out = [emit("")]
         end;
         .out[]
     )

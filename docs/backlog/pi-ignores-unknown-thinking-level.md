@@ -1,6 +1,6 @@
 ---
 worth: yes
-where: scripts/pi-as-claude/pi-as-claude.sh:80
+where: scripts/pi-as-claude/pi-as-claude.sh:81
 added: 2026-08-19
 ---
 # pi accepts an unknown --thinking value, discards it, and runs anyway
@@ -19,8 +19,8 @@ already edited files. Nothing before or during the run says the level was ignore
 
 The ask upstream is one field: `type: "warning"` becomes `type: "error"` at `args.ts:144`. A CLI that
 accepts a flag, discards its value, and proceeds is a bug on its own terms, independent of any feature
-request, which is why this is worth filing separately from the observability item
-(`pi-effective-thinking-level-unobservable`). It needs no new surface and would convert every unknown-level
+request, which is why it stays separate from the wrapper's mismatch warning: on pi 0.99.0+ that warning
+reports the default level pi ran at, but only after the first response. It needs no new surface and would convert every unknown-level
 case, not just `max`, into a clean exit before any work happens.
 
 Surfaced reviewing PR #433, which removed the wrapper's `max`-to-`xhigh` downgrade. The review approved the

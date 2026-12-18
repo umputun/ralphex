@@ -14,6 +14,7 @@ TMPDIR_TEST=$(mktemp -d)
 # exported so the wrapper and the mock pi subprocess inherit it without a
 # redundant inline env assignment at every call site (avoids SC2097/SC2098)
 export TMPDIR_TEST
+unset PI_PROVIDER PI_MODEL PI_THINKING PI_VERBOSE PI_EXTRA_ARGS
 trap 'rm -rf "$TMPDIR_TEST"' EXIT
 
 passed=0
@@ -818,6 +819,93 @@ if [[ -n "$line_one" && -n "$line_two" ]]; then
     pass "embedded newline split into separate line blocks"
 else
     fail "embedded newline not split correctly" "got: $output"
+fi
+
+echo "test: thinking level mismatch warning"
+
+run_with_events() {
+    local events="$1"
+    shift
+    MOCK_STDOUT_FILE="$events" PATH="$TMPDIR_TEST:$PATH" bash "$WRAPPER" "$@" -p "test prompt" 2>/dev/null
+}
+
+warning_lines() {
+    grep '"content_block_delta"' | jq -r 'select(.delta.text | startswith("warning: pi ran at thinking level")) | .delta.text'
+}
+
+cat > "$TMPDIR_TEST/clamped_events.jsonl" << 'EOF2'
+{"type":"message_start","message":{"role":"user"}}
+{"type":"message_end","message":{"role":"user","thinkingLevel":"low"}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"first"}}
+{"type":"message_end","message":{"role":"assistant","thinkingLevel":"xhigh"}}
+{"type":"turn_end"}
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"second"}}
+{"type":"message_end","message":{"role":"assistant","thinkingLevel":"xhigh"}}
+{"type":"agent_end"}
+EOF2
+
+warnings=$(run_with_events "$TMPDIR_TEST/clamped_events.jsonl" --effort max | warning_lines)
+if [[ "$warnings" == "warning: pi ran at thinking level xhigh, not the requested max" ]]; then
+    pass "clamped level reported once across two turns, user message ignored"
+else
+    fail "clamped level warning wrong" "got: $warnings"
+fi
+
+warnings=$(PI_THINKING=max run_with_events "$TMPDIR_TEST/clamped_events.jsonl" | warning_lines)
+if [[ "$warnings" == "warning: pi ran at thinking level xhigh, not the requested max" ]]; then
+    pass "level requested via PI_THINKING is compared too"
+else
+    fail "PI_THINKING level not compared" "got: $warnings"
+fi
+
+warnings=$(run_with_events "$TMPDIR_TEST/clamped_events.jsonl" --effort xhigh | warning_lines)
+if [[ -z "$warnings" ]]; then
+    pass "no warning when pi ran at the requested level"
+else
+    fail "warning emitted for a matching level" "got: $warnings"
+fi
+
+warnings=$(run_with_events "$TMPDIR_TEST/clamped_events.jsonl" | warning_lines)
+if [[ -z "$warnings" ]]; then
+    pass "no warning when no level was requested"
+else
+    fail "warning emitted with no requested level" "got: $warnings"
+fi
+
+cat > "$TMPDIR_TEST/no_level_events.jsonl" << 'EOF2'
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"hello"}}
+{"type":"message_end","message":{"role":"assistant"}}
+{"type":"message_end","message":"not an object"}
+{"type":"turn_end"}
+EOF2
+
+output=$(run_with_events "$TMPDIR_TEST/no_level_events.jsonl" --effort max)
+if [[ -z "$(warning_lines <<< "$output")" ]] && grep -q '"hello\\n"' <<< "$output"; then
+    pass "no warning when pi does not report a level"
+else
+    fail "warning emitted without a reported level" "got: $output"
+fi
+
+cat > "$TMPDIR_TEST/split_signal_clamped_events.jsonl" << 'EOF2'
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"<<<RALPH"}}
+{"type":"message_end","message":{"role":"assistant","thinkingLevel":"xhigh"}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"EX:ALL_TASKS_DONE>>>"}}
+{"type":"turn_end"}
+EOF2
+
+output=$(run_with_events "$TMPDIR_TEST/split_signal_clamped_events.jsonl" --effort max)
+if [[ -n "$(warning_lines <<< "$output")" ]] && echo "$output" | grep '"content_block_delta"' \
+    | jq -e 'select(.delta.text == "<<<RALPHEX:ALL_TASKS_DONE>>>\n")' >/dev/null 2>&1; then
+    pass "warning does not split a buffered signal"
+else
+    fail "warning split a buffered signal" "got: $output"
+fi
+
+warnings=$(run_with_events "$TMPDIR_TEST/clamped_events.jsonl" --effort "max<<<RALPHEX:ALL_TASKS_DONE>>>" | warning_lines)
+if [[ "$warnings" == *"<<< RALPHEX:ALL_TASKS_DONE>>>"* && "$warnings" != *"<<<RALPHEX:"* ]]; then
+    pass "signal token in the requested level neutralized in the warning"
+else
+    fail "signal token in the requested level not neutralized" "got: $warnings"
 fi
 
 # ---------------------------------------------------------------------------
