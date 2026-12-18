@@ -74,8 +74,7 @@ model="$model_flag"
 # pi accepts off|minimal|low|medium|high|xhigh|max; ralphex's effort levels pass
 # through verbatim. pi does not reject an unknown level - it warns and keeps its
 # own default - and it clamps a known level to what the model exposes, so the
-# level that runs may differ from the one requested. the translation below warns
-# when pi reports running at a different level.
+# level that runs may differ from the one requested.
 thinking=""
 if [[ -n "$effort_flag" ]]; then
     thinking="$effort_flag" # passthrough; see the note above on pi's handling
@@ -174,11 +173,9 @@ pi_pid=$!
 #   first assistant message_end whose thinkingLevel differs from the requested level
 #                                                             -> one warning line
 #
-# pi 0.99.0+ stamps each assistant message with the thinking level it ran at, after
-# clamping to the model, so the mismatch shows only once a response has finished;
-# older pi omits the field and gets no warning. the warning is its own block and
-# leaves the text buffer alone, so it never splits a buffered signal, and a
-# `<<<RALPHEX:` token in the quoted level is neutralized as on the stderr path.
+# pi 0.99.0+ reports the clamped level at message_end, while a signal may still be
+# buffered, so the warning is a separate block; its quoted level is neutralized as
+# on the stderr path.
 #
 # the whole stream is fed to one jq process (foreach over `inputs`); `fromjson?` skips
 # malformed lines and `objects` skips scalar/array JSON (indexing a scalar would abort
