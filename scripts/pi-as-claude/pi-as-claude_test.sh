@@ -14,6 +14,7 @@ TMPDIR_TEST=$(mktemp -d)
 # exported so the wrapper and the mock pi subprocess inherit it without a
 # redundant inline env assignment at every call site (avoids SC2097/SC2098)
 export TMPDIR_TEST
+unset PI_PROVIDER PI_MODEL PI_THINKING PI_VERBOSE PI_EXTRA_ARGS
 trap 'rm -rf "$TMPDIR_TEST"' EXIT
 
 passed=0
