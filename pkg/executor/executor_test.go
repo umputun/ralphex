@@ -749,7 +749,8 @@ func TestSplitArgs(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := splitArgs(tc.input)
+			e := &ClaudeExecutor{}
+			got := e.splitArgs(tc.input)
 			assert.Equal(t, tc.want, got)
 		})
 	}
@@ -777,7 +778,8 @@ func TestStripFlag(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := stripFlag(tc.args, tc.flag)
+			e := &ClaudeExecutor{}
+			got := e.stripFlag(tc.args, tc.flag)
 			assert.Equal(t, tc.want, got)
 		})
 	}
