@@ -195,12 +195,7 @@ func TestWatcher_DetectsNewProgressFile(t *testing.T) {
 	w, err := NewWatcher([]string{tmpDir}, sm)
 	require.NoError(t, err)
 
-	ctx := t.Context()
-
-	// start watcher in background
-	go func() {
-		_ = w.Start(ctx)
-	}()
+	startWatcher(t, w)
 
 	// give watcher time to start
 	time.Sleep(100 * time.Millisecond)
@@ -234,12 +229,7 @@ func TestWatcher_IgnoresNonProgressFiles(t *testing.T) {
 	w, err := NewWatcher([]string{tmpDir}, sm)
 	require.NoError(t, err)
 
-	ctx := t.Context()
-
-	// start watcher in background
-	go func() {
-		_ = w.Start(ctx)
-	}()
+	startWatcher(t, w)
 
 	// give watcher time to start
 	time.Sleep(100 * time.Millisecond)
@@ -267,12 +257,7 @@ func TestWatcher_WatchesSubdirectories(t *testing.T) {
 	w, err := NewWatcher([]string{tmpDir}, sm)
 	require.NoError(t, err)
 
-	ctx := t.Context()
-
-	// start watcher in background
-	go func() {
-		_ = w.Start(ctx)
-	}()
+	startWatcher(t, w)
 
 	// give watcher time to start
 	time.Sleep(100 * time.Millisecond)
@@ -319,12 +304,7 @@ Started: 2026-01-22 10:00:00
 	w, err := NewWatcher([]string{tmpDir}, sm)
 	require.NoError(t, err)
 
-	ctx := t.Context()
-
-	// start watcher in background
-	go func() {
-		_ = w.Start(ctx)
-	}()
+	startWatcher(t, w)
 
 	// give watcher time to start and discover
 	time.Sleep(200 * time.Millisecond)
@@ -369,12 +349,7 @@ func TestWatcher_SkipsKnownDirectories(t *testing.T) {
 			w, err := NewWatcher([]string{tmpDir}, sm)
 			require.NoError(t, err)
 
-			ctx := t.Context()
-
-			// start watcher in background
-			go func() {
-				_ = w.Start(ctx)
-			}()
+			startWatcher(t, w)
 
 			// give watcher time to start
 			time.Sleep(100 * time.Millisecond)
@@ -412,12 +387,7 @@ func TestWatcher_WatchesUnknownHiddenDirectories(t *testing.T) {
 	w, err := NewWatcher([]string{tmpDir}, sm)
 	require.NoError(t, err)
 
-	ctx := t.Context()
-
-	// start watcher in background
-	go func() {
-		_ = w.Start(ctx)
-	}()
+	startWatcher(t, w)
 
 	// give watcher time to start
 	time.Sleep(100 * time.Millisecond)
@@ -451,18 +421,13 @@ func TestWatcher_StartTwiceIsIdempotent(t *testing.T) {
 	w, err := NewWatcher([]string{tmpDir}, sm)
 	require.NoError(t, err)
 
-	ctx := t.Context()
-
-	// start watcher in background
-	go func() {
-		_ = w.Start(ctx)
-	}()
+	startWatcher(t, w)
 
 	// give it time to start
 	time.Sleep(50 * time.Millisecond)
 
 	// calling Start again should return nil immediately
-	err = w.Start(ctx)
+	err = w.Start(t.Context())
 	require.NoError(t, err)
 }
 
@@ -474,12 +439,7 @@ func TestWatcher_WatchesNewlyCreatedDirectories(t *testing.T) {
 	w, err := NewWatcher([]string{tmpDir}, sm)
 	require.NoError(t, err)
 
-	ctx := t.Context()
-
-	// start watcher in background
-	go func() {
-		_ = w.Start(ctx)
-	}()
+	startWatcher(t, w)
 
 	// give watcher time to start
 	time.Sleep(100 * time.Millisecond)
@@ -536,8 +496,7 @@ Started: 2026-01-22 10:00:00
 	w, err := NewWatcher([]string{tmpDir}, sm)
 	require.NoError(t, err)
 
-	ctx := t.Context()
-	go func() { _ = w.Start(ctx) }()
+	startWatcher(t, w)
 
 	// wait for initial discovery
 	sessionID := sessionIDFromPath(progressFile)
@@ -566,6 +525,13 @@ Started: 2026-01-22 10:00:00
 	assert.Eventually(t, func() bool {
 		return session.GetState() == SessionStateActive && session.IsTailing()
 	}, 2*time.Second, 20*time.Millisecond, "session should reactivate and resume tailing after write")
+}
+
+func startWatcher(t *testing.T, w *Watcher) {
+	t.Helper()
+	var wg sync.WaitGroup
+	wg.Go(func() { _ = w.Start(t.Context()) })
+	t.Cleanup(wg.Wait)
 }
 
 // subscribeSSEEvents opens an SSE subscription on the session and returns a
@@ -656,8 +622,7 @@ Started: 2026-01-22 10:00:00
 	w, err := NewWatcher([]string{tmpDir}, sm)
 	require.NoError(t, err)
 
-	ctx := t.Context()
-	go func() { _ = w.Start(ctx) }()
+	startWatcher(t, w)
 
 	sessionID := sessionIDFromPath(progressFile)
 	require.Eventually(t, func() bool {
@@ -752,8 +717,7 @@ Started: 2026-01-22 10:00:00
 	w, err := NewWatcher([]string{tmpDir}, sm)
 	require.NoError(t, err)
 
-	ctx := t.Context()
-	go func() { _ = w.Start(ctx) }()
+	startWatcher(t, w)
 
 	// allow initial startup; with the flock held, DiscoverRecursive's
 	// updateSession sees IsActive=true and leaves the active+tailing session
@@ -823,8 +787,7 @@ Started: 2026-01-22 10:00:00
 	w, err := NewWatcher([]string{tmpDir}, sm)
 	require.NoError(t, err)
 
-	ctx := t.Context()
-	go func() { _ = w.Start(ctx) }()
+	startWatcher(t, w)
 
 	idA := sessionIDFromPath(fileA)
 	idB := sessionIDFromPath(fileB)
