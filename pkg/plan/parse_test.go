@@ -1,9 +1,11 @@
 package plan_test
 
 import (
+	"bufio"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,6 +15,19 @@ import (
 )
 
 func TestParsePlan(t *testing.T) {
+	t.Run("reads past a line longer than the default scanner buffer", func(t *testing.T) {
+		image := "![mockup](data:image/png;base64," + strings.Repeat("A", 2*bufio.MaxScanTokenSize) + ")"
+		content := "# Plan\n\n### Task 1: Build the page\n\n" + image + "\n\n- [x] Match the mockup\n\n" +
+			"### Task 2: Ship it\n\n- [ ] Deploy\n"
+
+		p, err := plan.ParsePlan(content)
+		require.NoError(t, err)
+
+		require.Len(t, p.Tasks, 2)
+		assert.Equal(t, []plan.Checkbox{{Text: "Match the mockup", Checked: true}}, p.Tasks[0].Checkboxes)
+		assert.Equal(t, []plan.Checkbox{{Text: "Deploy"}}, p.Tasks[1].Checkboxes)
+	})
+
 	t.Run("parses plan with title and tasks", func(t *testing.T) {
 		content := `# My Test Plan
 
