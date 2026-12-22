@@ -66,6 +66,8 @@ func ParsePlan(content string) (*Plan, error) {
 	}
 
 	scanner := bufio.NewScanner(strings.NewReader(content))
+	// no line can outgrow the content, so a long one (e.g. an embedded image) never hits the 64KB default limit
+	scanner.Buffer(nil, len(content)+1)
 	var currentTask *Task
 	var ft fenceTracker
 
