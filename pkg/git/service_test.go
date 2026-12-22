@@ -424,6 +424,82 @@ func TestService_CreateBranchForPlan(t *testing.T) {
 		assert.False(t, hasChanges, "plan file should be committed")
 	})
 
+	t.Run("refuses a staged case-twin of the plan", func(t *testing.T) {
+		dir := setupExternalTestRepo(t)
+		svc, err := NewService(dir, noopServiceLogger())
+		require.NoError(t, err)
+
+		plansDir := filepath.Join(dir, "docs", "plans")
+		require.NoError(t, os.MkdirAll(plansDir, 0o750))
+		planFile := filepath.Join(plansDir, "Plan.md")
+		twinFile := filepath.Join(plansDir, "plan.md")
+		require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
+		require.NoError(t, os.WriteFile(twinFile, []byte("# Twin"), 0o600))
+		skipIfSameFile(t, planFile, twinFile)
+
+		runGit(t, dir, "add", "docs/plans/plan.md")
+
+		err = svc.CreateBranchForPlan(planFile, "master", "")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "uncommitted changes")
+		assert.Contains(t, err.Error(), "docs/plans/plan.md")
+
+		// refused before the branch exists: still on master, twin still staged
+		branch, err := svc.CurrentBranch()
+		require.NoError(t, err)
+		assert.Equal(t, "master", branch)
+		assert.Contains(t, runGit(t, dir, "status", "--porcelain"), "A  docs/plans/plan.md")
+	})
+
+	t.Run("commits both sides of a plan renamed with git mv", func(t *testing.T) {
+		dir := setupExternalTestRepo(t)
+		svc, err := NewService(dir, noopServiceLogger())
+		require.NoError(t, err)
+
+		plansDir := filepath.Join(dir, "docs", "plans")
+		require.NoError(t, os.MkdirAll(plansDir, 0o750))
+		oldPlan := filepath.Join(plansDir, "old-plan.md")
+		newPlan := filepath.Join(plansDir, "new-plan.md")
+		require.NoError(t, os.WriteFile(oldPlan, []byte("# Plan"), 0o600))
+		runGit(t, dir, "add", "docs/plans/old-plan.md")
+		runGit(t, dir, "commit", "-m", "add old plan")
+
+		runGit(t, dir, "mv", "docs/plans/old-plan.md", "docs/plans/new-plan.md")
+		require.NoError(t, svc.CreateBranchForPlan(newPlan, "master", ""))
+
+		// the deletion of the old name is part of the plan commit, nothing left staged
+		assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
+		files := runGit(t, dir, "ls-tree", "-r", "--name-only", "HEAD")
+		assert.Contains(t, files, "docs/plans/new-plan.md")
+		assert.NotContains(t, files, "docs/plans/old-plan.md")
+	})
+
+	t.Run("commits a case-only rename of the plan", func(t *testing.T) {
+		dir := setupExternalTestRepo(t)
+		svc, err := NewService(dir, noopServiceLogger())
+		require.NoError(t, err)
+
+		plansDir := filepath.Join(dir, "docs", "plans")
+		require.NoError(t, os.MkdirAll(plansDir, 0o750))
+		oldPlan := filepath.Join(plansDir, "feature.md")
+		newPlan := filepath.Join(plansDir, "Feature.md")
+		require.NoError(t, os.WriteFile(oldPlan, []byte("# Plan"), 0o600))
+		runGit(t, dir, "add", "docs/plans/feature.md")
+		runGit(t, dir, "commit", "-m", "add plan")
+
+		runGit(t, dir, "mv", "docs/plans/feature.md", "docs/plans/Feature.md")
+		skipIfSameFile(t, oldPlan, newPlan)
+		require.NoError(t, svc.CreateBranchForPlan(newPlan, "master", ""))
+
+		assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
+		files := runGit(t, dir, "ls-tree", "-r", "--name-only", "HEAD")
+		assert.Contains(t, files, "docs/plans/Feature.md")
+		assert.NotContains(t, files, "docs/plans/feature.md")
+		branch, err := svc.CurrentBranch()
+		require.NoError(t, err)
+		assert.Equal(t, "Feature", branch)
+	})
+
 	t.Run("branch override used instead of plan filename", func(t *testing.T) {
 		dir := setupExternalTestRepo(t)
 		svc, err := NewService(dir, &mockLogger{})

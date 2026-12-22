@@ -42,6 +42,17 @@ func runGit(t *testing.T, dir string, args ...string) string {
 	return string(out)
 }
 
+// skipIfSameFile skips the test when both paths exist and name the same file on disk, which is
+// what a case-insensitive filesystem does for two spellings of one name.
+func skipIfSameFile(t *testing.T, a, b string) {
+	t.Helper()
+	aInfo, aErr := os.Stat(a)
+	bInfo, bErr := os.Stat(b)
+	if aErr == nil && bErr == nil && os.SameFile(aInfo, bInfo) {
+		t.Skip("filesystem is case-insensitive, both spellings name the same file")
+	}
+}
+
 func TestNewExternalBackend(t *testing.T) {
 	t.Run("opens valid repo", func(t *testing.T) {
 		dir := setupExternalTestRepo(t)
@@ -609,6 +620,49 @@ func TestExternalBackend_HasChangesOtherThan(t *testing.T) {
 		dirty, err := eb.hasChangesOtherThan(planFile)
 		require.NoError(t, err)
 		assert.Empty(t, dirty, "plan file with a non-ASCII name should be excluded")
+	})
+
+	t.Run("reports a staged case-twin of the plan", func(t *testing.T) {
+		dir := setupExternalTestRepo(t)
+		eb, err := newExternalBackend(dir, "git")
+		require.NoError(t, err)
+
+		plansDir := filepath.Join(dir, "docs", "plans")
+		require.NoError(t, os.MkdirAll(plansDir, 0o750))
+		planFile := filepath.Join("docs", "plans", "Plan.md")
+		twinFile := filepath.Join("docs", "plans", "plan.md")
+		require.NoError(t, os.WriteFile(filepath.Join(dir, planFile), []byte("# Plan"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, twinFile), []byte("# Twin"), 0o600))
+		skipIfSameFile(t, filepath.Join(dir, planFile), filepath.Join(dir, twinFile))
+
+		runGit(t, dir, "add", "docs/plans/plan.md")
+
+		dirty, err := eb.hasChangesOtherThan(planFile)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"docs/plans/plan.md"}, dirty)
+	})
+
+	t.Run("reports a staged deletion of a case-twin", func(t *testing.T) {
+		dir := setupExternalTestRepo(t)
+		eb, err := newExternalBackend(dir, "git")
+		require.NoError(t, err)
+
+		plansDir := filepath.Join(dir, "docs", "plans")
+		require.NoError(t, os.MkdirAll(plansDir, 0o750))
+		planFile := filepath.Join("docs", "plans", "Plan.md")
+		twinFile := filepath.Join("docs", "plans", "plan.md")
+		require.NoError(t, os.WriteFile(filepath.Join(dir, planFile), []byte("# Plan"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, twinFile), []byte("# Twin"), 0o600))
+		skipIfSameFile(t, filepath.Join(dir, planFile), filepath.Join(dir, twinFile))
+
+		runGit(t, dir, "add", "docs/plans/plan.md")
+		runGit(t, dir, "commit", "-m", "add twin")
+		runGit(t, dir, "rm", "docs/plans/plan.md")
+
+		// the twin is gone from disk with its deletion staged: a fold match over a missing twin is not the plan
+		dirty, err := eb.hasChangesOtherThan(planFile)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"docs/plans/plan.md"}, dirty)
 	})
 
 	t.Run("reports non-ASCII file other than the plan", func(t *testing.T) {
