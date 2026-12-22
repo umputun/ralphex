@@ -292,7 +292,11 @@ func (e *externalBackend) operationInProgress() (string, error) {
 	return "", nil
 }
 
-// hasChangesOtherThan returns the list of dirty file paths (excluding the given file, case-insensitive).
+// hasChangesOtherThan returns the list of dirty file paths (excluding the given file).
+// the file is excluded by exact path, and by case-folded path when both spellings name the same
+// file on disk (case-insensitive filesystems). a differently-cased path that is a separate file
+// on disk is a twin and stays dirty, as does a twin whose deletion is staged. a plan path that is
+// itself missing on disk keeps the plain case fold.
 // this includes modified/deleted tracked files, staged changes, and untracked files (excluding gitignored).
 // an empty slice means no other changes.
 func (e *externalBackend) hasChangesOtherThan(path string) ([]string, error) {
@@ -318,12 +322,28 @@ func (e *externalBackend) hasChangesOtherThan(path string) ([]string, error) {
 		}
 		// extract file path from porcelain output: "XY path" or "XY path -> newpath"
 		filePath := e.extractPathFromPorcelain(line)
-		if strings.EqualFold(filePath, rel) {
+		if filePath == rel || (strings.EqualFold(filePath, rel) && e.sameFileOnDisk(rel, filePath)) {
 			continue
 		}
 		dirty = append(dirty, filePath)
 	}
 	return dirty, nil
+}
+
+// sameFileOnDisk reports whether other, a spelling of rel that differs only by case, names the
+// same file as rel on disk, as on case-insensitive filesystems. a rel missing on disk keeps the
+// case fold and reports true, so a caller holding a differently-cased path still has it excluded;
+// an other missing on disk is a twin whose deletion is staged and reports false.
+func (e *externalBackend) sameFileOnDisk(rel, other string) bool {
+	relInfo, err := os.Lstat(filepath.Join(e.path, rel))
+	if err != nil {
+		return true
+	}
+	otherInfo, err := os.Lstat(filepath.Join(e.path, other))
+	if err != nil {
+		return false
+	}
+	return os.SameFile(relInfo, otherInfo)
 }
 
 // add stages a file for commit.
