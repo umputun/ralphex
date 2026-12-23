@@ -605,12 +605,15 @@ task_complete_fallback() {
     # locale, which Go rejects; \r? because read keeps the CR that Go's scanner strips.
     local re_h2=$'^##([ \t]|\r?$)'
     local re_h1=$'^#([ \t]|\r?$)'
+    local re_unchecked=$'^[ \t]*-[ \t]+\\[ \\]'
     # mirror pkg/plan taskHeaderPattern: a heading without a label and a colon is not a task.
     local re_task=$'^###[ \t]+(Task|Iteration)[ \t]+[^:]+:'
+    # an empty first heading is not the title: ParsePlan takes the next one.
+    local re_title=$'^#[ \t]+[^[:space:]]'
     fence_open=""; fence_indent=0
     while IFS= read -r line || [[ -n "$line" ]]; do
         fence_skip "$line" && continue
-        if [[ "$line" =~ ^#[[:space:]] && "$saw_title" == "0" ]]; then
+        if [[ "$saw_title" == "0" && "$line" =~ $re_title ]]; then
             saw_title=1
             continue
         fi
@@ -631,7 +634,7 @@ task_complete_fallback() {
         fi
         [[ "$in_task" == "1" ]] || continue
         # match unchecked checkbox: "- [ ] text"
-        if [[ "$line" =~ ^[[:space:]]*-[[:space:]]+\[\ \] ]]; then
+        if [[ "$line" =~ $re_unchecked ]]; then
             return 1  # found unchecked checkbox
         fi
     done < "$task_plan_file"
@@ -641,7 +644,7 @@ task_complete_fallback() {
         fence_open=""; fence_indent=0
         while IFS= read -r line || [[ -n "$line" ]]; do
             fence_skip "$line" && continue
-            if [[ "$line" =~ ^[[:space:]]*-[[:space:]]+\[\ \] ]]; then
+            if [[ "$line" =~ $re_unchecked ]]; then
                 return 1
             fi
         done < "$task_plan_file"
