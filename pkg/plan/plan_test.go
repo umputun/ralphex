@@ -205,6 +205,21 @@ func TestExtractBranchName(t *testing.T) {
 			planFile: "/path/to/1password-sync.md",
 			want:     "1password-sync",
 		},
+		{
+			name:     "date followed by an underscore keeps the whole name",
+			planFile: "/path/to/2024-01-15_login.md",
+			want:     "2024-01-15_login",
+		},
+		{
+			name:     "number prefix that is not a date",
+			planFile: "/path/to/404-handler.md",
+			want:     "404-handler",
+		},
+		{
+			name:     "compact date followed by a number prefix",
+			planFile: "/path/to/20240115-2-factor-auth.md",
+			want:     "2-factor-auth",
+		},
 	}
 
 	for _, tt := range tests {

@@ -18,10 +18,9 @@ import (
 	"github.com/umputun/ralphex/pkg/progress"
 )
 
-// datePrefixRe matches date-like prefixes in plan filenames (e.g., "2024-01-15-").
-// the digits and dashes must end at a dash or at the end of the name, so a name that starts with
-// digits glued to a word ("2fa-login", "1password-sync") keeps them.
-var datePrefixRe = regexp.MustCompile(`^[\d-]+(?:-|$)`)
+// datePrefixRe matches a leading date in a plan filename: "2024-01-15-" or "20240115-".
+// anything else that starts with digits (e.g. "404-handler", "2fa-login") is part of the name.
+var datePrefixRe = regexp.MustCompile(`^(?:\d{4}-\d{2}-\d{2}|\d{8})-`)
 
 // ErrNoPlansFound is returned when no plan files exist in the plans directory.
 var ErrNoPlansFound = errors.New("no plans found")
