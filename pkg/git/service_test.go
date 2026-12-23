@@ -444,7 +444,6 @@ func TestService_CreateBranchForPlan(t *testing.T) {
 		assert.Contains(t, err.Error(), "uncommitted changes")
 		assert.Contains(t, err.Error(), "docs/plans/plan.md")
 
-		// refused before the branch exists: still on master, twin still staged
 		branch, err := svc.CurrentBranch()
 		require.NoError(t, err)
 		assert.Equal(t, "master", branch)
@@ -467,7 +466,6 @@ func TestService_CreateBranchForPlan(t *testing.T) {
 		runGit(t, dir, "mv", "docs/plans/old-plan.md", "docs/plans/new-plan.md")
 		require.NoError(t, svc.CreateBranchForPlan(newPlan, "master", ""))
 
-		// the deletion of the old name is part of the plan commit, nothing left staged
 		assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
 		files := runGit(t, dir, "ls-tree", "-r", "--name-only", "HEAD")
 		assert.Contains(t, files, "docs/plans/new-plan.md")
@@ -488,7 +486,6 @@ func TestService_CreateBranchForPlan(t *testing.T) {
 		runGit(t, dir, "commit", "-m", "add plan")
 
 		runGit(t, dir, "mv", "docs/plans/feature.md", "docs/plans/Feature.md")
-		skipIfSameFile(t, oldPlan, newPlan)
 		require.NoError(t, svc.CreateBranchForPlan(newPlan, "master", ""))
 
 		assert.Empty(t, runGit(t, dir, "status", "--porcelain"))

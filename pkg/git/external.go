@@ -293,10 +293,7 @@ func (e *externalBackend) operationInProgress() (string, error) {
 }
 
 // hasChangesOtherThan returns the list of dirty file paths (excluding the given file).
-// the file is excluded by exact path, and by case-folded path when both spellings name the same
-// file on disk (case-insensitive filesystems). a differently-cased path that is a separate file
-// on disk is a twin and stays dirty, as does a twin whose deletion is staged. a plan path that is
-// itself missing on disk keeps the plain case fold.
+// a path that differs from the given file only by case is excluded only when sameFileOnDisk accepts it.
 // this includes modified/deleted tracked files, staged changes, and untracked files (excluding gitignored).
 // an empty slice means no other changes.
 func (e *externalBackend) hasChangesOtherThan(path string) ([]string, error) {
@@ -331,9 +328,8 @@ func (e *externalBackend) hasChangesOtherThan(path string) ([]string, error) {
 }
 
 // sameFileOnDisk reports whether other, a spelling of rel that differs only by case, names the
-// same file as rel on disk, as on case-insensitive filesystems. a rel missing on disk keeps the
-// case fold and reports true, so a caller holding a differently-cased path still has it excluded;
-// an other missing on disk is a twin whose deletion is staged and reports false.
+// same file as rel on disk. a missing rel reports true, so a caller holding a differently-cased
+// path still matches; a missing other is a deleted separate file and reports false.
 func (e *externalBackend) sameFileOnDisk(rel, other string) bool {
 	relInfo, err := os.Lstat(filepath.Join(e.path, rel))
 	if err != nil {
