@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# hg2git_test.sh — tests hg2git.sh against the parent hg repo.
+# hg2git_test.sh — tests hg2git.sh with a stub hg, then against the parent hg repo.
 #
 # run from the ralphex directory:
 #   bash scripts/hg2git/hg2git_test.sh
 #
-# requires: an hg repo accessible from parent directories
+# the tests against a live repo are skipped when no parent directory is an hg repo
 
 set -euo pipefail
 
@@ -48,8 +48,9 @@ if [[ "$1" == "log" ]]; then
     exit 0
 fi
 if [[ "$1" == "diff" ]]; then
-    printf '%s\n' "$HG_STUB_DIFF"
-    exit 0
+    printf 'HGPLAIN=%s HGPLAINEXCEPT=%s %s\n' "${HGPLAIN:-}" "${HGPLAINEXCEPT:-}" "$*" > diff-call
+    printf '%s\n' "${HG_STUB_DIFF:-}"
+    exit "${HG_STUB_DIFF_EXIT:-0}"
 fi
 printf '%s\n' "$@"
 EOF
@@ -105,6 +106,44 @@ if got=$(cd "$hg_stub_dir" && HG_STUB_DIFF="$stub_diff" PATH="$hg_stub_dir:$PATH
     pass "header-like text is counted in the file it belongs to"
 else
     fail "header-like text should be counted in the file it belongs to" "got: $got"
+fi
+
+echo "test: diff --numstat lists a renamed file once, with or without edits"
+stub_diff=$'diff --git a/a.txt b/b.txt
+rename from a.txt
+rename to b.txt
+diff --git a/old name.txt b/new name.txt
+rename from old name.txt
+rename to new name.txt
+--- a/old name.txt\t
++++ b/new name.txt\t
+@@ -1,2 +1,2 @@
+ same
+-old
++new'
+if got=$(cd "$hg_stub_dir" && HG_STUB_DIFF="$stub_diff" PATH="$hg_stub_dir:$PATH" "$SCRIPT" diff --numstat master...HEAD | sort -k3) \
+    && [[ "$got" == $'0\t0\tb.txt\n1\t1\tnew name.txt' ]]; then
+    pass "each renamed file is listed once under its new name"
+else
+    fail "each renamed file should be listed once under its new name" "got: $got"
+fi
+
+echo "test: diff --numstat asks hg for git-style output and keeps revset aliases"
+(cd "$hg_stub_dir" && PATH="$hg_stub_dir:$PATH" "$SCRIPT" diff --numstat master...HEAD > /dev/null)
+got=$(cat "$hg_stub_dir/diff-call")
+if [[ "$got" == "HGPLAIN=1 HGPLAINEXCEPT=revsetalias diff --git --no-binary -r ancestor(., master) -r ." ]]; then
+    pass "hg diff runs in plain mode with revset aliases"
+else
+    fail "hg diff should run in plain mode with revset aliases" "got: $got"
+fi
+
+echo "test: diff --numstat reports a failed hg diff"
+if got=$(cd "$hg_stub_dir" && HG_STUB_DIFF_EXIT=255 PATH="$hg_stub_dir:$PATH" "$SCRIPT" diff --numstat master...HEAD 2>&1); then
+    fail "a failed hg diff should fail the command" "got: $got"
+elif [[ "$got" == "hg2git: diff: hg diff against master failed" ]]; then
+    pass "a failed hg diff fails the command and names the base"
+else
+    fail "a failed hg diff should name the base" "got: $got"
 fi
 rm -r "$hg_stub_dir"
 

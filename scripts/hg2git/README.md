@@ -26,11 +26,10 @@ vcs_command = /path/to/scripts/hg2git/hg2git.sh
 ## Testing
 
 ```bash
-# requires an hg repo accessible from parent directories
 bash scripts/hg2git/hg2git_test.sh
 ```
 
-Tests verify subcommand translation against a live Mercurial repository. Skips gracefully if no hg repo is found.
+The `check-ignore`, `commit` and `diff --numstat` tests need no Mercurial and always run. The rest run against a live Mercurial repository found in a parent directory, and are skipped if there is none.
 
 ## Requirements
 
