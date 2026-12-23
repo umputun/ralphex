@@ -1489,16 +1489,25 @@ If task fails emit <<<RALPHEX:TASK_FAILED>>>"
     fi
 done
 
-echo "test: task fallback counts only the task headings ralphex accepts"
+echo "test: task fallback counts only the headings and checkboxes ralphex accepts"
 
 heading_dir="$TMPDIR_TEST/headings"
 mkdir -p "$heading_dir"
 printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\n## Success criteria\n\n### Task checklist\n- [ ] verify by hand\n' > "$heading_dir/synth-no-colon.md"
-printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\n## Notes\n\n### Task\xc2\xa02: Ship\n- [ ] verify by hand\n' > "$heading_dir/synth-nbsp.md"
+printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\n## Notes\n\n### Task\xe3\x80\x802: Ship\n- [ ] verify by hand\n' > "$heading_dir/synth-ideographic.md"
 printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\n## Notes\n\n### Task 2a: Ship\n- [ ] real todo\n' > "$heading_dir/open-letter-label.md"
 printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\n## Notes\n\n### Iteration 2.5: Ship\n- [ ] real todo\n' > "$heading_dir/open-iteration.md"
 printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\n### Task checklist\n- [ ] real todo\n' > "$heading_dir/open-subsection.md"
 printf '# Plan\n\n### Task checklist\n- [ ] real todo\n' > "$heading_dir/open-headerless.md"
+printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n-\xe3\x80\x80[ ] not a checkbox\n' > "$heading_dir/synth-ideographic-checkbox.md"
+printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\xe3\x80\x80- [ ] not a checkbox\n' > "$heading_dir/synth-ideographic-indent.md"
+printf '# Plan\n\n- [x] real done\n-\xe3\x80\x80[ ] not a checkbox\n' > "$heading_dir/synth-ideographic-checkbox-headerless.md"
+printf '#\xe3\x80\x80Plan\n\n### Task 1: Docs\n- [x] real done\n\n# Notes\n- [ ] real todo\n' > "$heading_dir/open-ideographic-title.md"
+printf '# \n\n### Task 1: Docs\n- [x] real done\n\n# Notes\n- [ ] real todo\n' > "$heading_dir/open-empty-title.md"
+printf '# \r\n\r\n### Task 1: Docs\r\n- [x] real done\r\n\r\n# Notes\r\n- [ ] real todo\r\n' > "$heading_dir/open-empty-title-crlf.md"
+printf '#\r\n\r\n### Task 1: Docs\r\n- [x] real done\r\n\r\n# Notes\r\n- [ ] real todo\r\n' > "$heading_dir/open-bare-title-crlf.md"
+printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\n\t- [ ] real todo\n' > "$heading_dir/open-tab-indent.md"
+printf '# \xe3\x80\x80Plan\n\n### Task 1: Docs\n- [x] real done\n\n# Notes\n- [ ] outside the task\n' > "$heading_dir/synth-title-after-ideographic.md"
 
 for heading_plan in "$heading_dir"/*.md; do
     reset_captures
