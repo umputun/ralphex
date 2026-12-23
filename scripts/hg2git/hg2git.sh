@@ -243,19 +243,26 @@ diff)
         declare -A added
         declare -A removed
         current_file=""
+        in_hunk=false
 
         while IFS= read -r line; do
-            if [[ "$line" =~ ^\+\+\+\ b/(.+)$ ]]; then
+            if [[ "$line" == "diff "* ]]; then
+                in_hunk=false
+            elif [[ "$line" == "@@ "* ]]; then
+                in_hunk=true
+            elif [[ "$in_hunk" == true ]]; then
+                # only the first character is a marker, the rest is the file's own text
+                # and may start with + or - too, as "- [ ] task" does
+                if [[ -n "$current_file" && "$line" == "+"* ]]; then
+                    added[$current_file]=$(( ${added[$current_file]:-0} + 1 ))
+                elif [[ -n "$current_file" && "$line" == "-"* ]]; then
+                    removed[$current_file]=$(( ${removed[$current_file]:-0} + 1 ))
+                fi
+            elif [[ "$line" =~ ^\+\+\+\ b/(.+)$ ]]; then
                 current_file="${BASH_REMATCH[1]}"
             elif [[ "$line" =~ ^---\ a/(.+)$ ]]; then
                 # use --- a/ as fallback for deleted files (+++ /dev/null)
                 current_file="${BASH_REMATCH[1]}"
-            elif [[ -n "$current_file" ]]; then
-                if [[ "$line" =~ ^\+[^+] ]] || [[ "$line" =~ ^\+$ ]]; then
-                    added[$current_file]=$(( ${added[$current_file]:-0} + 1 ))
-                elif [[ "$line" =~ ^-[^-] ]] || [[ "$line" =~ ^-$ ]]; then
-                    removed[$current_file]=$(( ${removed[$current_file]:-0} + 1 ))
-                fi
             fi
         done <<< "$diff_output"
 

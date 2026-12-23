@@ -47,6 +47,10 @@ if [[ "$1" == "log" ]]; then
     printf '%s\n' "$HG_STUB_PHASE"
     exit 0
 fi
+if [[ "$1" == "diff" ]]; then
+    printf '%s\n' "$HG_STUB_DIFF"
+    exit 0
+fi
 printf '%s\n' "$@"
 EOF
 chmod +x "$hg_stub_dir/hg"
@@ -65,6 +69,42 @@ if got=$(cd "$hg_stub_dir" && HG_STUB_PHASE=public PATH="$hg_stub_dir:$PATH" "$S
     pass "public parent runs hg commit -m 'test msg' .gitignore"
 else
     fail "public parent should run hg commit -m 'test msg' .gitignore" "got: $got"
+fi
+
+echo "test: diff --numstat counts a ticked plan checkbox as one added and one removed line"
+stub_diff='diff --git a/plan.md b/plan.md
+--- a/plan.md
++++ b/plan.md
+@@ -1,2 +1,2 @@
+ ### Task 1
+-- [ ] write the parser
++- [x] write the parser'
+if got=$(cd "$hg_stub_dir" && HG_STUB_DIFF="$stub_diff" PATH="$hg_stub_dir:$PATH" "$SCRIPT" diff --numstat master...HEAD) \
+    && [[ "$got" == $'1\t1\tplan.md' ]]; then
+    pass "ticked checkbox counts 1 added, 1 removed"
+else
+    fail "ticked checkbox should count 1 added, 1 removed" "got: $got"
+fi
+
+echo "test: diff --numstat keeps changed text that looks like a file header in its own file"
+stub_diff='diff --git a/first.txt b/first.txt
+--- a/first.txt
++++ b/first.txt
+@@ -1,2 +1,2 @@
+--- a/old comment
++++ b/new comment
+ same
+diff --git a/second.txt b/second.txt
+--- a/second.txt
++++ b/second.txt
+@@ -1,1 +1,2 @@
+ same
++more'
+if got=$(cd "$hg_stub_dir" && HG_STUB_DIFF="$stub_diff" PATH="$hg_stub_dir:$PATH" "$SCRIPT" diff --numstat master...HEAD | sort -k3) \
+    && [[ "$got" == $'1\t1\tfirst.txt\n1\t0\tsecond.txt' ]]; then
+    pass "header-like text is counted in the file it belongs to"
+else
+    fail "header-like text should be counted in the file it belongs to" "got: $got"
 fi
 rm -r "$hg_stub_dir"
 
