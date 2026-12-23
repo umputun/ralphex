@@ -342,7 +342,7 @@ fi
 echo "test: basic invocation — no prompt"
 
 set +e
-PATH="$TMPDIR_TEST:$PATH" bash "$WRAPPER" 2>"$TMPDIR_TEST/no_prompt_err"
+PATH="$TMPDIR_TEST:$PATH" bash "$WRAPPER" < /dev/null 2>"$TMPDIR_TEST/no_prompt_err"
 no_prompt_exit=$?
 set -e
 

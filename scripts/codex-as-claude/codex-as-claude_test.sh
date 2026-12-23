@@ -205,7 +205,7 @@ echo "test: missing prompt exits with error"
 
 set +e
 PATH="$TMPDIR_TEST:$PATH" \
-    bash "$WRAPPER" 2>/dev/null
+    bash "$WRAPPER" < /dev/null 2>/dev/null
 exit_code=$?
 set -e
 
