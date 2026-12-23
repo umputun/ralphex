@@ -609,7 +609,7 @@ task_complete_fallback() {
     # mirror pkg/plan taskHeaderPattern: a heading without a label and a colon is not a task.
     local re_task=$'^###[ \t]+(Task|Iteration)[ \t]+[^:]+:'
     # an empty first heading is not the title: ParsePlan takes the next one.
-    local re_title=$'^#[ \t]+[^[:space:]]'
+    local re_title=$'^#[ \t]+.*[^[:space:]]'
     fence_open=""; fence_indent=0
     while IFS= read -r line || [[ -n "$line" ]]; do
         fence_skip "$line" && continue
