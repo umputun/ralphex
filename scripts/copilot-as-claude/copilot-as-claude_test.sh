@@ -1028,7 +1028,7 @@ fi
 echo "test: missing prompt exits with error"
 
 set +e
-run_wrapper bash "$WRAPPER" 2>"$TMPDIR_TEST/no_prompt_err"
+run_wrapper bash "$WRAPPER" < /dev/null 2>"$TMPDIR_TEST/no_prompt_err"
 no_prompt_exit=$?
 set -e
 
@@ -1486,6 +1486,73 @@ If task fails emit <<<RALPHEX:TASK_FAILED>>>"
         pass "wrapper closes the task on a bare heading ($bare_case)"
     else
         fail "wrapper should close the task on a bare heading ($bare_case)" "text: $fallback_text"
+    fi
+done
+
+echo "test: task fallback counts only the task headings ralphex accepts"
+
+heading_dir="$TMPDIR_TEST/headings"
+mkdir -p "$heading_dir"
+printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\n## Success criteria\n\n### Task checklist\n- [ ] verify by hand\n' > "$heading_dir/synth-no-colon.md"
+printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\n## Notes\n\n### Task\xc2\xa02: Ship\n- [ ] verify by hand\n' > "$heading_dir/synth-nbsp.md"
+printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\n## Notes\n\n### Task 2a: Ship\n- [ ] real todo\n' > "$heading_dir/open-letter-label.md"
+printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\n## Notes\n\n### Iteration 2.5: Ship\n- [ ] real todo\n' > "$heading_dir/open-iteration.md"
+printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n\n### Task checklist\n- [ ] real todo\n' > "$heading_dir/open-subsection.md"
+printf '# Plan\n\n### Task checklist\n- [ ] real todo\n' > "$heading_dir/open-headerless.md"
+
+for heading_plan in "$heading_dir"/*.md; do
+    reset_captures
+    heading_prompt="Read the plan file at $heading_plan. Find the FIRST Task section.
+When all tasks are done emit <<<RALPHEX:ALL_TASKS_DONE>>>
+If task fails emit <<<RALPHEX:TASK_FAILED>>>"
+    output=$(LC_ALL=C.UTF-8 MOCK_STDOUT_FILE="$TMPDIR_TEST/task_no_signal_events.jsonl" \
+        run_wrapper bash "$WRAPPER" -p "$heading_prompt" 2>/dev/null)
+    fallback_text=$(echo "$output" | jq -r 'select(.type=="content_block_delta") | .delta.text')
+    synthesized=0
+    if grep -q '<<<RALPHEX:ALL_TASKS_DONE>>>' <<< "$fallback_text"; then
+        synthesized=1
+    fi
+    case "$(basename "$heading_plan")" in
+        synth-*) want=1 ;;
+        *) want=0 ;;
+    esac
+    if [[ "$synthesized" == "$want" ]]; then
+        pass "heading fallback $(basename "$heading_plan"): synthesized=$synthesized"
+    else
+        fail "heading fallback $(basename "$heading_plan"): synthesized=$synthesized, want $want" "text: $fallback_text"
+    fi
+done
+
+echo "test: task fallback finds the plan path in the prompt"
+
+path_dir="$TMPDIR_TEST/My Projects/v1. Find me"
+mkdir -p "$path_dir"
+printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n' > "$path_dir/done.md"
+printf '# Plan\n\n### Task 1: Docs\n- [ ] real todo\n' > "$path_dir/open.md"
+cp "$path_dir/done.md" "$TMPDIR_TEST/done.md"
+
+for path_case in spaces-done spaces-open custom-wording custom-wording-line-end; do
+    case "$path_case" in
+        spaces-done) path_line="Read the plan file at $path_dir/done.md. Find the FIRST Task section." want=1 ;;
+        spaces-open) path_line="Read the plan file at $path_dir/open.md. Find the FIRST Task section." want=0 ;;
+        custom-wording) path_line="Read the plan file at $TMPDIR_TEST/done.md. Pick one task." want=1 ;;
+        custom-wording-line-end) path_line="Read the plan file at $TMPDIR_TEST/done.md" want=1 ;;
+    esac
+    reset_captures
+    path_prompt="$path_line
+When all tasks are done emit <<<RALPHEX:ALL_TASKS_DONE>>>
+If task fails emit <<<RALPHEX:TASK_FAILED>>>"
+    output=$(MOCK_STDOUT_FILE="$TMPDIR_TEST/task_no_signal_events.jsonl" \
+        run_wrapper bash "$WRAPPER" -p "$path_prompt" 2>/dev/null)
+    fallback_text=$(echo "$output" | jq -r 'select(.type=="content_block_delta") | .delta.text')
+    synthesized=0
+    if grep -q '<<<RALPHEX:ALL_TASKS_DONE>>>' <<< "$fallback_text"; then
+        synthesized=1
+    fi
+    if [[ "$synthesized" == "$want" ]]; then
+        pass "plan path $path_case: synthesized=$synthesized"
+    else
+        fail "plan path $path_case: synthesized=$synthesized, want $want" "text: $fallback_text"
     fi
 done
 

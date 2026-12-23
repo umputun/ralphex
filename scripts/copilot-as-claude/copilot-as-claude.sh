@@ -117,7 +117,18 @@ fi
 
 task_plan_file=""
 if [[ "$is_task_prompt" == "1" ]]; then
-    task_plan_file=$(printf '%s\n' "$prompt" | grep -o 'Read the plan file at [^[:space:]]*' | head -1 | sed 's/^Read the plan file at //; s/\.$//' || true)
+    plan_ref=${prompt#*"Read the plan file at "}
+    if [[ "$plan_ref" != "$prompt" ]]; then
+        plan_ref=${plan_ref%%$'\n'*}
+        # the path may contain spaces, so the default prompt's next sentence marks its end;
+        # a customized prompt may lack that sentence, and then the path ends at the first space.
+        if [[ "$plan_ref" == *". Find the FIRST Task section"* ]]; then
+            task_plan_file=${plan_ref%%". Find the FIRST Task section"*}
+        else
+            task_plan_file=${plan_ref%%[[:space:]]*}
+            task_plan_file=${task_plan_file%.}
+        fi
+    fi
 fi
 
 # copilot defaults to markdown output (## headers, **bold**, ```fences```) which
@@ -595,6 +606,8 @@ task_complete_fallback() {
     # locale, which Go rejects; \r? because read keeps the CR that Go's scanner strips.
     local re_h2=$'^##([ \t]|\r?$)'
     local re_h1=$'^#([ \t]|\r?$)'
+    # mirror pkg/plan taskHeaderPattern: a heading without a label and a colon is not a task.
+    local re_task=$'^###[ \t]+(Task|Iteration)[ \t]+[^:]+:'
     fence_open=""; fence_indent=0
     while IFS= read -r line || [[ -n "$line" ]]; do
         fence_skip "$line" && continue
@@ -603,7 +616,7 @@ task_complete_fallback() {
             continue
         fi
         # detect task section headers
-        if [[ "$line" =~ ^###[[:space:]]+(Task|Iteration)[[:space:]] ]]; then
+        if [[ "$line" =~ $re_task ]]; then
             in_task=1
             has_tasks=1
             continue
