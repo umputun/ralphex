@@ -185,6 +185,26 @@ func TestExtractBranchName(t *testing.T) {
 			planFile: "/path/to/feature",
 			want:     "feature",
 		},
+		{
+			name:     "compact date prefix",
+			planFile: "/path/to/20240115-my-feature.md",
+			want:     "my-feature",
+		},
+		{
+			name:     "leading digit in the name is kept",
+			planFile: "/path/to/2fa-login.md",
+			want:     "2fa-login",
+		},
+		{
+			name:     "leading digit in the name is kept after a date prefix",
+			planFile: "/path/to/2024-01-15-3d-viewer.md",
+			want:     "3d-viewer",
+		},
+		{
+			name:     "digits glued to a word are not a date",
+			planFile: "/path/to/1password-sync.md",
+			want:     "1password-sync",
+		},
 	}
 
 	for _, tt := range tests {

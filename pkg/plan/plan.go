@@ -19,7 +19,9 @@ import (
 )
 
 // datePrefixRe matches date-like prefixes in plan filenames (e.g., "2024-01-15-").
-var datePrefixRe = regexp.MustCompile(`^[\d-]+`)
+// the digits and dashes must end at a dash or at the end of the name, so a name that starts with
+// digits glued to a word ("2fa-login", "1password-sync") keeps them.
+var datePrefixRe = regexp.MustCompile(`^[\d-]+(?:-|$)`)
 
 // ErrNoPlansFound is returned when no plan files exist in the plans directory.
 var ErrNoPlansFound = errors.New("no plans found")
