@@ -120,11 +120,10 @@ if [[ "$is_task_prompt" == "1" ]]; then
     plan_ref=${prompt#*"Read the plan file at "}
     if [[ "$plan_ref" != "$prompt" ]]; then
         plan_ref=${plan_ref%%$'\n'*}
-        # the path may contain spaces, so the default prompt's next sentence marks its end;
-        # a customized prompt may lack that sentence, and then the path ends at the first space.
-        if [[ "$plan_ref" == *". Find the FIRST Task section"* ]]; then
-            task_plan_file=${plan_ref%%". Find the FIRST Task section"*}
-        else
+        # the path may contain spaces, so the default prompt's next sentence marks its end. a customized
+        # prompt may drop that sentence or put text before it, and then the path ends at the first space.
+        task_plan_file=${plan_ref%%". Find the FIRST Task section"*}
+        if [[ ! -f "$task_plan_file" ]]; then
             task_plan_file=${plan_ref%%[[:space:]]*}
             task_plan_file=${task_plan_file%.}
         fi

@@ -1531,12 +1531,13 @@ printf '# Plan\n\n### Task 1: Docs\n- [x] real done\n' > "$path_dir/done.md"
 printf '# Plan\n\n### Task 1: Docs\n- [ ] real todo\n' > "$path_dir/open.md"
 cp "$path_dir/done.md" "$TMPDIR_TEST/done.md"
 
-for path_case in spaces-done spaces-open custom-wording custom-wording-line-end; do
+for path_case in spaces-done spaces-open custom-wording custom-wording-line-end custom-text-before-find; do
     case "$path_case" in
         spaces-done) path_line="Read the plan file at $path_dir/done.md. Find the FIRST Task section." want=1 ;;
         spaces-open) path_line="Read the plan file at $path_dir/open.md. Find the FIRST Task section." want=0 ;;
         custom-wording) path_line="Read the plan file at $TMPDIR_TEST/done.md. Pick one task." want=1 ;;
         custom-wording-line-end) path_line="Read the plan file at $TMPDIR_TEST/done.md" want=1 ;;
+        custom-text-before-find) path_line="Read the plan file at $TMPDIR_TEST/done.md. Read CLAUDE.md too. Find the FIRST Task section." want=1 ;;
     esac
     reset_captures
     path_prompt="$path_line
