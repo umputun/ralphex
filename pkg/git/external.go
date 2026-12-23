@@ -50,21 +50,23 @@ func newExternalBackend(path, command string) (*externalBackend, error) {
 	return &externalBackend{path: root, command: command}, nil
 }
 
-// run executes a git command and returns combined stdout+stderr with trailing whitespace removed.
+// run executes a git command and returns its stdout with trailing whitespace removed.
 // leading whitespace is preserved (important for porcelain format parsing).
-// on failure, returns error with the combined output for diagnostics.
+// stderr is left out because git also prints warnings there when it succeeds, and callers parse the result.
+// on failure, returns error with both stdout and stderr for diagnostics.
 func (e *externalBackend) run(args ...string) (string, error) {
 	cmd := exec.CommandContext(context.Background(), e.command, args...)
 	cmd.Dir = e.path
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		msg := strings.TrimSpace(string(out))
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stdout.String() + stderr.String())
 		if msg != "" {
 			return "", fmt.Errorf("%s %s: %s", e.command, args[0], msg)
 		}
 		return "", fmt.Errorf("%s %s: %w", e.command, args[0], err)
 	}
-	return strings.TrimRight(string(out), " \t\n\r"), nil
+	return strings.TrimRight(stdout.String(), " \t\n\r"), nil
 }
 
 // compile-time check: externalBackend must satisfy the backend interface

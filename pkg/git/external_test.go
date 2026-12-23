@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -522,6 +523,41 @@ func TestExternalBackend_operationInProgress(t *testing.T) {
 		operation, err := eb.operationInProgress()
 		require.NoError(t, err)
 		assert.Empty(t, operation)
+	})
+}
+
+func TestExternalBackend_GitWarnings(t *testing.T) {
+	t.Run("warning about an unreadable directory is not a change", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("needs a directory that git cannot open")
+		}
+		dir := setupExternalTestRepo(t)
+		eb, err := newExternalBackend(dir, "git")
+		require.NoError(t, err)
+
+		// git status exits with 0 here and prints "warning: could not open directory" to stderr
+		dataDir := filepath.Join(dir, "data")
+		require.NoError(t, os.Mkdir(dataDir, 0o000))
+		t.Cleanup(func() { _ = os.Chmod(dataDir, 0o700) }) //nolint:gosec // lets TempDir remove it
+		require.Contains(t, runGit(t, dir, "status", "--porcelain", "-uall"), "could not open directory")
+
+		dirty, err := eb.isDirty()
+		require.NoError(t, err)
+		assert.False(t, dirty)
+
+		files, err := eb.hasChangesOtherThan("plan.md")
+		require.NoError(t, err)
+		assert.Empty(t, files)
+	})
+
+	t.Run("failed command reports its output", func(t *testing.T) {
+		dir := setupExternalTestRepo(t)
+		eb, err := newExternalBackend(dir, "git")
+		require.NoError(t, err)
+
+		// git explains this one on stderr, and an empty commit on stdout
+		require.ErrorContains(t, eb.checkoutBranch("no-such-branch"), "no-such-branch")
+		require.ErrorContains(t, eb.commit("empty"), "nothing to commit")
 	})
 }
 
