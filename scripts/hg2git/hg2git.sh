@@ -235,13 +235,20 @@ diff)
     if [[ "$numstat" == true && -n "$base" ]]; then
         # produce per-file numstat format: added\tremoved\tfile
         # use -r ... -r . to compare committed changes only (match git's base...HEAD semantics)
-        diff_output=$(hg diff -r "ancestor(., $base)" -r . 2>/dev/null) || true
+        # HGPLAIN drops hgrc settings that change the header format, and hg pairs a renamed file only
+        # with --git; --no-binary keeps encoded file contents out of the output.
+        # the base may be a revset alias, which HGPLAIN would drop too
+        if ! diff_output=$(HGPLAIN=1 HGPLAINEXCEPT=revsetalias hg diff --git --no-binary -r "ancestor(., $base)" -r . 2>/dev/null); then
+            echo "hg2git: diff: hg diff against $base failed" >&2
+            exit 1
+        fi
         if [[ -z "$diff_output" ]]; then
             exit 0
         fi
 
         declare -A added
         declare -A removed
+        declare -A all_files
         current_file=""
         in_hunk=false
 
@@ -259,15 +266,18 @@ diff)
                     removed[$current_file]=$(( ${removed[$current_file]:-0} + 1 ))
                 fi
             elif [[ "$line" =~ ^\+\+\+\ b/(.+)$ ]]; then
-                current_file="${BASH_REMATCH[1]}"
+                # hg ends a header with a tab when the file name has a space
+                current_file="${BASH_REMATCH[1]%$'\t'}"
             elif [[ "$line" =~ ^---\ a/(.+)$ ]]; then
                 # use --- a/ as fallback for deleted files (+++ /dev/null)
-                current_file="${BASH_REMATCH[1]}"
+                current_file="${BASH_REMATCH[1]%$'\t'}"
+            elif [[ "$line" =~ ^(rename|copy)\ to\ (.+)$ ]]; then
+                # a file renamed or copied without edits has no hunk to count
+                all_files[${BASH_REMATCH[2]}]=1
             fi
         done <<< "$diff_output"
 
         # collect all unique files
-        declare -A all_files
         for f in "${!added[@]}"; do all_files[$f]=1; done
         for f in "${!removed[@]}"; do all_files[$f]=1; done
 
