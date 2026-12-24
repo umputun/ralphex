@@ -1557,6 +1557,56 @@ func TestService_CreateWorktreeForPlan(t *testing.T) {
 		assert.Regexp(t, `'branch-conflict' is already (used by worktree|checked out) at`, err.Error())
 	})
 
+	t.Run("refuses an ignored plan that git does not track", func(t *testing.T) {
+		tests := []struct{ name, ignore, archived string }{
+			{name: "ignored directory", ignore: "docs/plans/\n"},
+			{name: "ignored file pattern", ignore: "docs/plans/*.md\n"},
+			{name: "older plan with the same name archived", ignore: "docs/plans/*.md\n", archived: "# Old plan\n"},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				dir := setupExternalTestRepo(t)
+				svc, err := NewService(dir, noopServiceLogger())
+				require.NoError(t, err)
+
+				completedDir := filepath.Join(dir, "docs", "plans", "completed")
+				require.NoError(t, os.MkdirAll(completedDir, 0o750))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(tc.ignore), 0o600))
+				if tc.archived != "" {
+					require.NoError(t, os.WriteFile(filepath.Join(completedDir, "feature.md"), []byte(tc.archived), 0o600))
+				}
+				runGit(t, dir, "add", "-A")
+				runGit(t, dir, "commit", "-m", "ignore plans")
+				planFile := filepath.Join(dir, "docs", "plans", "feature.md")
+				require.NoError(t, os.WriteFile(planFile, []byte("# New plan\n"), 0o600))
+
+				_, _, err = svc.CreateWorktreeForPlan(planFile, "master", "")
+				require.ErrorContains(t, err, "is ignored and not committed")
+				assert.NoDirExists(t, filepath.Join(dir, ".ralphex", "worktrees", "feature"))
+				assert.False(t, svc.repo.branchExists("feature"))
+			})
+		}
+	})
+
+	t.Run("accepts a committed plan in an ignored directory", func(t *testing.T) {
+		dir := setupExternalTestRepo(t)
+		svc, err := NewService(dir, noopServiceLogger())
+		require.NoError(t, err)
+
+		planFile := filepath.Join(dir, "docs", "plans", "feature.md")
+		require.NoError(t, os.MkdirAll(filepath.Dir(planFile), 0o750))
+		require.NoError(t, os.WriteFile(planFile, []byte("# Plan\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("docs/plans/\n"), 0o600))
+		runGit(t, dir, "add", "-f", ".gitignore", "docs/plans/feature.md")
+		runGit(t, dir, "commit", "-m", "add plan")
+
+		wtPath, planNeedsCommit, err := svc.CreateWorktreeForPlan(planFile, "master", "")
+		require.NoError(t, err)
+		assert.False(t, planNeedsCommit)
+		assert.FileExists(t, filepath.Join(wtPath, "docs", "plans", "feature.md"))
+		require.NoError(t, svc.RemoveWorktree(wtPath))
+	})
+
 	t.Run("strips date prefix from branch name", func(t *testing.T) {
 		dir := setupExternalTestRepo(t)
 		svc, err := NewService(dir, noopServiceLogger())

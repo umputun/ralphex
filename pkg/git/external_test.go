@@ -478,6 +478,54 @@ func TestExternalBackend_FileHasChanges(t *testing.T) {
 	})
 }
 
+func TestExternalBackend_isIgnored(t *testing.T) {
+	dir := setupExternalTestRepo(t)
+	eb, err := newExternalBackend(dir, "git")
+	require.NoError(t, err)
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*.log\n"), 0o600))
+	for _, name := range []string{"tracked.log", "untracked.log", "plan.md"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600))
+	}
+	runGit(t, dir, "add", "-f", "tracked.log")
+
+	tests := []struct {
+		name, path string
+		ignored    bool
+		wantErr    string
+	}{
+		{name: "ignored and untracked", path: "untracked.log", ignored: true},
+		{name: "ignore rule matches a tracked file", path: "tracked.log"},
+		{name: "not ignored", path: "plan.md"},
+		{name: "absolute path", path: filepath.Join(eb.root(), "untracked.log"), ignored: true},
+		{name: "outside the repository", path: filepath.Join(t.TempDir(), "plan.md"), wantErr: "outside"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ignored, err := eb.isIgnored(tc.path)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.ignored, ignored)
+		})
+	}
+
+	t.Run("stderr output does not hide the answer", func(t *testing.T) {
+		t.Setenv("GIT_TRACE", "1")
+		ignored, err := eb.isIgnored("plan.md")
+		require.NoError(t, err)
+		assert.False(t, ignored)
+	})
+
+	t.Run("git failure is not an answer", func(t *testing.T) {
+		require.NoError(t, os.RemoveAll(filepath.Join(dir, ".git")))
+		_, err := eb.isIgnored("plan.md")
+		require.ErrorContains(t, err, "check ignored file")
+	})
+}
+
 func TestExternalBackend_operationInProgress(t *testing.T) {
 	tests := []struct {
 		name      string

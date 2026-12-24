@@ -179,7 +179,7 @@ The `check-ignore` translation in `hg2git.sh` has two code paths:
 
 The fallback only supports regex syntax (Mercurial's default). If your `.hgignore` uses `syntax: glob`, patterns like `*.pyc` will be misinterpreted as regex by `grep -E`. To work around this, either use regex syntax for the `.ralphex/` patterns or add a separate `syntax: regexp` section at the end of `.hgignore` for them.
 
-Note: `check-ignore` is no longer used by ralphex's Go code (the old `EnsureIgnored` was replaced by `EnsureLocalGitignore`), but the `hg2git.sh` script still supports it for backward compatibility and direct use.
+Note: ralphex's Go code calls `check-ignore` only for `--worktree` runs, which are not supported with hg backends. The `hg2git.sh` script supports it for direct use.
 
 ### Debugging the script
 

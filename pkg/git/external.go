@@ -262,6 +262,30 @@ func (e *externalBackend) fileHasChanges(path string) (bool, error) {
 	return out != "", nil
 }
 
+// isIgnored returns true if the file matches an ignore rule and is not tracked.
+func (e *externalBackend) isIgnored(path string) (bool, error) {
+	rel, err := e.toRelative(path)
+	if err != nil {
+		return false, err
+	}
+
+	// not e.run: it drops the exit code when git also writes a warning or a trace to stderr
+	cmd := exec.CommandContext(context.Background(), e.command, "check-ignore", "-q", "--", rel)
+	cmd.Dir = e.path
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	err = cmd.Run()
+	if err == nil {
+		return true, nil
+	}
+	// exit code 1 is the "not ignored" answer, anything else is a failure
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, fmt.Errorf("check ignored file: %w: %s", err, strings.TrimSpace(stderr.String()))
+}
+
 // operationMarkers maps git state paths to the unfinished operations they signal.
 var operationMarkers = []struct{ path, operation string }{
 	{"MERGE_HEAD", "merge"},
