@@ -313,7 +313,7 @@ ralphex --review
 ralphex --external-only
 ```
 
-Worktrees are automatically removed on successful completion. Two cases leave one behind: an interrupted run, and a run whose plan archive was not committed — the worktree is kept so anything the archive staged can be recovered. The run still reports success and names the retained worktree; inspect it with `git -C <path> status` and run `git worktree remove <path>` before running that plan again, or the next run refuses with `worktree already exists`.
+Worktrees are automatically removed on successful completion. Two cases leave one behind: an interrupted run, and a run whose plan archive was not committed — the worktree is kept so anything the archive staged or moved without a commit can be recovered. The run still reports success and names the retained worktree; inspect it with `git -C <path> status --ignored`, copy anything you need, and run `git worktree remove <path>` before running that plan again, or the next run refuses with `worktree already exists`.
 
 ### Plan Creation
 

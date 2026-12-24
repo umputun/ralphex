@@ -3604,8 +3604,19 @@ func TestArchivePlanWorktree(t *testing.T) {
 		assert.NotContains(t, output, "plan archive did not complete")
 		assert.Contains(t, output, "worktree kept at "+run.wtGitSvc.Root())
 
+		stderrFile, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+		require.NoError(t, err)
+		defer stderrFile.Close()
+		origStderr := os.Stderr
+		os.Stderr = stderrFile
+		defer func() { os.Stderr = origStderr }()
 		cleanupWorktree(run.mainGitSvc, run.mainDir, run.wtPath, run.preserve)
+
 		assert.FileExists(t, filepath.Join(run.wtPath, "docs", "plans", "completed", "feature.md"))
+		advice, err := os.ReadFile(stderrFile.Name())
+		require.NoError(t, err)
+		assert.Contains(t, string(advice), "git -C "+run.wtPath+" status --ignored and copy anything you need",
+			"a plain git status does not show the ignored plan")
 	})
 
 	t.Run("already_archived_plan_releases_worktree", func(t *testing.T) {
@@ -3649,7 +3660,7 @@ func TestArchivePlanWorktree(t *testing.T) {
 		require.NoError(t, err, "a failed archive must leave the run successful")
 		assert.True(t, run.preserve.Load())
 		assert.Contains(t, output, "worktree kept at "+run.wtGitSvc.Root())
-		assert.Contains(t, output, "git -C "+run.wtGitSvc.Root()+" status")
+		assert.Contains(t, output, "git -C "+run.wtGitSvc.Root()+" status --ignored")
 
 		cleanupWorktree(run.mainGitSvc, run.mainDir, run.wtPath, run.preserve)
 		assert.DirExists(t, run.wtPath)

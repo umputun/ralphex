@@ -60,6 +60,7 @@ fi
 printf '%s\n' "$@"
 EOF
 chmod +x "$hg_stub_dir/hg"
+touch "$hg_stub_dir/.gitignore"
 
 echo "test: commit with files on a draft parent amends only those files"
 if got=$(cd "$hg_stub_dir" && HG_STUB_PHASE=draft PATH="$hg_stub_dir:$PATH" "$SCRIPT" commit -m "test msg" -- .gitignore) \
@@ -76,6 +77,18 @@ if got=$(cd "$hg_stub_dir" && HG_STUB_PHASE=public PATH="$hg_stub_dir:$PATH" "$S
 else
     fail "public parent should run hg commit -m 'test msg' .gitignore" "got: $got"
 fi
+
+echo "test: commit records the deletion of a named file that is gone from disk"
+for phase in draft public; do
+    want=$'rm\n--after\ngone.md\namend\n.gitignore\ngone.md'
+    [[ "$phase" == public ]] && want=$'rm\n--after\ngone.md\ncommit\n-m\ntest msg\n.gitignore\ngone.md'
+    if got=$(cd "$hg_stub_dir" && HG_STUB_PHASE=$phase PATH="$hg_stub_dir:$PATH" "$SCRIPT" commit -m "test msg" -- .gitignore gone.md) \
+        && [[ "$got" == "$want" ]]; then
+        pass "$phase parent records the deletion before the commit"
+    else
+        fail "$phase parent should run hg rm --after gone.md first" "got: $got"
+    fi
+done
 
 echo "test: diff --numstat counts a ticked plan checkbox as one added and one removed line"
 stub_diff='diff --git a/plan.md b/plan.md

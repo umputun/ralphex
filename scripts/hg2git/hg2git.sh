@@ -194,6 +194,13 @@ commit)
         fi
     done
 
+    # git commit records the deletion of a named file, hg refuses or skips a file it finds missing
+    for file in ${files[@]+"${files[@]}"}; do
+        if [[ ! -e "$file" && ! -L "$file" ]]; then
+            hg rm --after "$file"
+        fi
+    done
+
     phase=$(hg log -r . --template '{phase}')
 
     if [[ "$phase" == "public" ]]; then

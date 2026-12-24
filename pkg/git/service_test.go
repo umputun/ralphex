@@ -644,13 +644,13 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 
 	t.Run("moves a plan git does not track without a commit", func(t *testing.T) {
 		tests := []struct {
-			name      string
-			gitignore string
-			outside   bool // plan lives outside the repository
+			name            string
+			gitignore       string
+			planOutsideRepo bool
 		}{
 			{name: "ignored plans directory", gitignore: "docs/plans/\n"},
 			{name: "ignored completed directory", gitignore: "completed/\n"},
-			{name: "outside the repository", outside: true},
+			{name: "outside the repository", planOutsideRepo: true},
 		}
 
 		for _, tc := range tests {
@@ -667,7 +667,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 				require.NoError(t, err)
 
 				plansDir := filepath.Join(dir, "docs", "plans")
-				if tc.outside {
+				if tc.planOutsideRepo {
 					plansDir = t.TempDir()
 				}
 				require.NoError(t, os.MkdirAll(plansDir, 0o750))
@@ -712,8 +712,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
 	})
 
-	// ignoredPlans returns a repository on a commit that tracks docs/plans/<name> and ignores the directory.
-	ignoredPlans := func(t *testing.T, name string) (svc *Service, dir, planFile string) {
+	repoIgnoringTrackedPlan := func(t *testing.T, name string) (svc *Service, dir, planFile string) {
 		t.Helper()
 		dir = setupExternalTestRepo(t)
 		svc, err := NewService(dir, noopServiceLogger())
@@ -768,7 +767,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 
 	t.Run("reports a renamed plan removed from the index but not committed", func(t *testing.T) {
 		// only the source has a change: the caller holds the old name and completed/ is ignored
-		svc, dir, sourceFile := ignoredPlans(t, "20260512-foo.md")
+		svc, dir, sourceFile := repoIgnoringTrackedPlan(t, "20260512-foo.md")
 		runGit(t, dir, "rm", "--cached", "docs/plans/20260512-foo.md")
 
 		_, err := svc.MovePlanToCompleted(filepath.Join(filepath.Dir(sourceFile), "2026-05-12-foo.md"))
@@ -777,7 +776,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 	})
 
 	t.Run("reports a tracked plan renamed during the run", func(t *testing.T) {
-		svc, dir, planFile := ignoredPlans(t, "2026-05-12-foo.md")
+		svc, dir, planFile := repoIgnoringTrackedPlan(t, "2026-05-12-foo.md")
 		require.NoError(t, os.Rename(planFile, filepath.Join(filepath.Dir(planFile), "20260512-foo.md")))
 
 		_, err := svc.MovePlanToCompleted(planFile)
@@ -785,8 +784,71 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		assert.Equal(t, " D docs/plans/2026-05-12-foo.md\n", runGit(t, dir, "status", "--porcelain"))
 	})
 
+	// a finished plan stays active in docs/plans when the deletion of its old name is not committed
+	t.Run("commits the names a plan had before the move", func(t *testing.T) {
+		const dashed, compact = "docs/plans/2026-05-12-foo.md", "docs/plans/20260512-foo.md"
+		tests := []struct {
+			name     string
+			steps    [][]string
+			archived string
+		}{
+			{name: "committed plan renamed by mv", archived: "20260512-foo.md",
+				steps: [][]string{{"git", "add", dashed}, {"git", "commit", "-m", "add"}, {"mv", dashed, compact}}},
+			{name: "committed plan renamed by git mv", archived: "20260512-foo.md",
+				steps: [][]string{{"git", "add", dashed}, {"git", "commit", "-m", "add"}, {"git", "mv", dashed, compact}}},
+			{name: "renamed copy committed without the deletion", archived: "20260512-foo.md",
+				steps: [][]string{{"git", "add", dashed}, {"git", "commit", "-m", "add"}, {"mv", dashed, compact},
+					{"git", "add", compact}, {"git", "commit", "-m", "add renamed"}}},
+			{name: "staged plan renamed by mv", archived: "20260512-foo.md",
+				steps: [][]string{{"git", "add", dashed}, {"mv", dashed, compact}}},
+			{name: "staged plan not renamed", archived: "2026-05-12-foo.md", steps: [][]string{{"git", "add", dashed}}},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				dir := setupExternalTestRepo(t)
+				svc, err := NewService(dir, noopServiceLogger())
+				require.NoError(t, err)
+				planFile := filepath.Join(dir, dashed)
+				require.NoError(t, os.MkdirAll(filepath.Dir(planFile), 0o750))
+				require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
+				for _, step := range tc.steps {
+					if step[0] == "git" {
+						runGit(t, dir, step[1:]...)
+						continue
+					}
+					require.NoError(t, os.Rename(filepath.Join(dir, step[1]), filepath.Join(dir, step[2])))
+				}
+
+				movedOnly, err := svc.MovePlanToCompleted(planFile)
+				require.NoError(t, err)
+
+				assert.False(t, movedOnly)
+				assert.Equal(t, "docs/plans/completed/"+tc.archived+"\n",
+					runGit(t, dir, "ls-tree", "-r", "--name-only", "HEAD", "docs/"))
+				assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
+			})
+		}
+	})
+
+	t.Run("commits an untracked plan renamed during the run", func(t *testing.T) {
+		dir := setupExternalTestRepo(t)
+		svc, err := NewService(dir, noopServiceLogger())
+		require.NoError(t, err)
+		planFile := filepath.Join(dir, "docs", "plans", "2026-05-12-foo.md")
+		require.NoError(t, os.MkdirAll(filepath.Dir(planFile), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(planFile), "20260512-foo.md"), []byte("# Plan"), 0o600))
+
+		movedOnly, err := svc.MovePlanToCompleted(planFile)
+		require.NoError(t, err)
+
+		assert.False(t, movedOnly)
+		assert.Equal(t, "docs/plans/completed/20260512-foo.md\n",
+			runGit(t, dir, "ls-tree", "-r", "--name-only", "HEAD", "docs/"))
+		assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
+	})
+
 	t.Run("reports a failed status check", func(t *testing.T) {
-		svc, dir, planFile := ignoredPlans(t, "tracked.md")
+		svc, dir, planFile := repoIgnoringTrackedPlan(t, "tracked.md")
 		planFile = filepath.Join(filepath.Dir(planFile), "ignored.md")
 		require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
 		svc.repo = failingStatusBackend{svc.repo}
@@ -797,7 +859,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 	})
 
 	t.Run("leaves another plan alone when the plan is gone", func(t *testing.T) {
-		svc, dir, other := ignoredPlans(t, "Plan.md")
+		svc, dir, other := repoIgnoringTrackedPlan(t, "Plan.md")
 		planFile := filepath.Join(filepath.Dir(other), "plan.md")
 		if _, err := os.Stat(planFile); err == nil {
 			t.Skip("filesystem is case-insensitive")
@@ -811,16 +873,16 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 
 	t.Run("plan entered in another case", func(t *testing.T) {
 		tests := []struct {
-			name      string
-			entered   string // path of the plan below the parent of the repository, as the user typed it
-			gitignore string
-			renamed   bool // the file has another case on disk than in git
-			committed bool // the move is committed, otherwise it must fail
+			name            string
+			enteredPath     string
+			gitignore       string
+			otherCaseOnDisk bool
+			wantCommit      bool
 		}{
-			{name: "file name", entered: "Proj/docs/plans/plan.md", gitignore: "completed/\n", committed: true},
-			{name: "file name on disk", entered: "Proj/docs/plans/Plan.md", gitignore: "*.log\n", renamed: true, committed: true},
-			{name: "plans directory", entered: "Proj/docs/Plans/Plan.md", gitignore: "completed/\n"},
-			{name: "repository directory", entered: "proj/docs/plans/Plan.md", gitignore: "*.log\n"},
+			{name: "file name", enteredPath: "Proj/docs/plans/plan.md", gitignore: "completed/\n", wantCommit: true},
+			{name: "file name on disk", enteredPath: "Proj/docs/plans/Plan.md", gitignore: "*.log\n", otherCaseOnDisk: true, wantCommit: true},
+			{name: "plans directory", enteredPath: "Proj/docs/Plans/Plan.md", gitignore: "completed/\n"},
+			{name: "repository directory", enteredPath: "proj/docs/plans/Plan.md", gitignore: "*.log\n"},
 		}
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
@@ -832,11 +894,11 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 				if _, err := os.Stat(filepath.Join(parent, "proj")); err != nil {
 					t.Skip("filesystem is case-sensitive")
 				}
-				planFile := filepath.Join(parent, filepath.FromSlash(tc.entered))
+				planFile := filepath.Join(parent, filepath.FromSlash(tc.enteredPath))
 				require.NoError(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(tc.gitignore), 0o600))
 				runGit(t, dir, "add", ".gitignore", "docs/plans/Plan.md")
 				runGit(t, dir, "commit", "-m", "add plan")
-				if tc.renamed {
+				if tc.otherCaseOnDisk {
 					plans, tmp := filepath.Join(dir, "docs", "plans"), filepath.Join(parent, "tmp.md")
 					require.NoError(t, os.Rename(filepath.Join(plans, "Plan.md"), tmp))
 					require.NoError(t, os.Rename(tmp, filepath.Join(plans, "plan.md")))
@@ -845,7 +907,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 				require.NoError(t, err)
 
 				movedOnly, err := svc.MovePlanToCompleted(planFile)
-				if !tc.committed {
+				if !tc.wantCommit {
 					require.Error(t, err, "the deletion of docs/plans/Plan.md is not committed")
 					return
 				}
