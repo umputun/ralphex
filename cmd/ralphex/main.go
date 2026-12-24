@@ -1457,16 +1457,18 @@ func validateRepoRoot(vcsCommand string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, vcsCommand, "rev-parse", "--show-toplevel")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("custom VCS backend %q cannot validate repository: %w\n%s", vcsCommand, err, strings.TrimSpace(string(out)))
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stdout.String() + stderr.String())
+		return fmt.Errorf("custom VCS backend %q cannot validate repository: %w\n%s", vcsCommand, err, msg)
 	}
-	root := strings.TrimSpace(string(out))
+	root := strings.TrimSpace(stdout.String())
 	if root == "" {
 		return errors.New("VCS returned empty repository root")
 	}
 	// resolve symlinks for consistent comparison (macOS /var -> /private/var)
-	root, err = filepath.EvalSymlinks(root)
+	root, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return fmt.Errorf("resolve repo root: %w", err)
 	}
