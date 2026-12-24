@@ -52,6 +52,11 @@ if [[ "$1" == "diff" ]]; then
     printf '%s\n' "${HG_STUB_DIFF:-}"
     exit "${HG_STUB_DIFF_EXIT:-0}"
 fi
+if [[ "$1" == "status" ]]; then
+    printf 'M plan.md\n'
+    printf '%s\n' "$HG_STUB_STATUS_STDERR" >&2
+    exit "${HG_STUB_STATUS_EXIT:-0}"
+fi
 printf '%s\n' "$@"
 EOF
 chmod +x "$hg_stub_dir/hg"
@@ -144,6 +149,25 @@ elif [[ "$got" == "hg2git: diff: hg diff against master failed" ]]; then
     pass "a failed hg diff fails the command and names the base"
 else
     fail "a failed hg diff should name the base" "got: $got"
+fi
+
+echo "test: status --porcelain reports a failed hg status"
+if got=$(cd "$hg_stub_dir" && HG_STUB_STATUS_STDERR="abort: invalid pattern" HG_STUB_STATUS_EXIT=255 \
+    PATH="$hg_stub_dir:$PATH" "$SCRIPT" status --porcelain 2>&1); then
+    fail "a failed hg status should fail the command" "got: $got"
+elif [[ "$got" == "abort: invalid pattern" ]]; then
+    pass "a failed hg status fails the command and keeps the reason"
+else
+    fail "a failed hg status should keep the reason" "got: $got"
+fi
+
+echo "test: status --porcelain keeps an hg warning out of the file list"
+if got=$(cd "$hg_stub_dir" && HG_STUB_STATUS_STDERR="data: Permission denied" \
+    PATH="$hg_stub_dir:$PATH" "$SCRIPT" status --porcelain 2> status-stderr) \
+    && [[ "$got" == " M plan.md" && "$(cat "$hg_stub_dir/status-stderr")" == "data: Permission denied" ]]; then
+    pass "a warning goes to stderr and the changed file to stdout"
+else
+    fail "a warning should go to stderr and the changed file to stdout" "got: $got"
 fi
 rm -r "$hg_stub_dir"
 
