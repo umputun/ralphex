@@ -113,7 +113,7 @@ status)
     done
 
     if [[ "$porcelain" == true ]]; then
-        hg_output=$(hg status "${paths[@]+"${paths[@]}"}" 2>/dev/null) || true
+        hg_output=$(hg status "${paths[@]+"${paths[@]}"}")
         if [[ -z "$hg_output" ]]; then
             exit 0
         fi
