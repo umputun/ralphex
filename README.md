@@ -211,6 +211,8 @@ After successful execution, ralphex moves the plan file into `docs/plans/complet
 
 Under `--worktree` the archive is committed on the feature branch, alongside the ticked plan. The copy in your main checkout is left exactly as it was — for a plan you never committed, it stays there unticked even after the branch merges. Delete it yourself if you don't want it.
 
+A plan that git does not track is moved without a commit when git ignores `completed/` too. `docs/plans/` in `.gitignore` does that; `docs/plans/*.md` does not, so there the plan is committed. A plan outside the repository is also moved without a commit, but it works only from an existing feature branch. An ignored plan is not copied into a worktree, and a worktree whose plan was moved without a commit is kept.
+
 **How to disable:**
 
 Set `move_plan_on_completion = false` in `~/.config/ralphex/config` or `.ralphex/config`. Default is `true`.
@@ -311,7 +313,7 @@ ralphex --review
 ralphex --external-only
 ```
 
-Worktrees are automatically removed on successful completion. Two cases leave one behind: an interrupted run, and a run whose plan archive did not complete — the worktree is kept so anything the archive staged can be recovered. The run still reports success and names the retained worktree; inspect it with `git -C <path> status` and run `git worktree remove <path>` before running that plan again, or the next run refuses with `worktree already exists`.
+Worktrees are automatically removed on successful completion. Two cases leave one behind: an interrupted run, and a run whose plan archive was not committed — the worktree is kept so anything the archive staged can be recovered. The run still reports success and names the retained worktree; inspect it with `git -C <path> status` and run `git worktree remove <path>` before running that plan again, or the next run refuses with `worktree already exists`.
 
 ### Plan Creation
 

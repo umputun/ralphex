@@ -1040,6 +1040,80 @@ func TestExternalBackend_diffStats(t *testing.T) {
 	})
 }
 
+func TestExternalBackend_hasChangesIn(t *testing.T) {
+	dir := setupExternalTestRepo(t)
+	eb, err := newExternalBackend(dir, "git")
+	require.NoError(t, err)
+	for _, name := range []string{"clean.md", "deleted.md", "renamed.md"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("# "+name+"\n"), 0o600))
+		runGit(t, dir, "add", name)
+	}
+	runGit(t, dir, "commit", "-m", "add files")
+	require.NoError(t, os.Remove(filepath.Join(dir, "deleted.md")))
+	runGit(t, dir, "mv", "renamed.md", "new.md")
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sub", "untracked.md"), []byte("# untracked\n"), 0o600))
+
+	tests := []struct {
+		name  string
+		paths []string
+		want  bool
+	}{
+		{name: "no path", want: false},
+		{name: "clean file", paths: []string{"clean.md"}, want: false},
+		{name: "deleted file", paths: []string{"deleted.md"}, want: true},
+		{name: "second path changed", paths: []string{"clean.md", "deleted.md"}, want: true},
+		{name: "another case", paths: []string{"Deleted.md"}, want: true},
+		{name: "old name of a staged rename in another case", paths: []string{"Renamed.md"}, want: true},
+		{name: "file of an untracked directory in another case", paths: []string{"sub/Untracked.md"}, want: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			paths := make([]string, 0, len(tc.paths))
+			for _, name := range tc.paths {
+				paths = append(paths, filepath.Join(dir, name))
+			}
+			got, err := eb.hasChangesIn(paths...)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("outside the repository", func(t *testing.T) {
+		got, err := eb.hasChangesIn(filepath.Join(t.TempDir(), "deleted.md"))
+		require.NoError(t, err)
+		assert.False(t, got)
+	})
+
+	t.Run("directory cannot be resolved", func(t *testing.T) {
+		_, err := eb.hasChangesIn(filepath.Join(dir, "missing", "plan.md"))
+		require.ErrorContains(t, err, "resolve directory")
+	})
+}
+
+func TestExternalBackend_relativeOnDisk(t *testing.T) {
+	dir := setupExternalTestRepo(t)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skipf("symlinks not available: %v", err)
+	}
+	// a root under another name than the path stands for a root spelled in another case
+	eb := &externalBackend{path: link, command: "git"}
+
+	rel, err := eb.relativeOnDisk(filepath.Join(dir, "plan.md"))
+	require.NoError(t, err)
+	assert.Equal(t, "plan.md", rel)
+
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "real"), 0o750))
+	require.NoError(t, os.Symlink("real", filepath.Join(dir, "plans")))
+	rel, err = eb.relativeOnDisk(filepath.Join(dir, "plans", "plan.md"))
+	require.NoError(t, err)
+	assert.Equal(t, "real/plan.md", rel, "git status does not follow a symlinked directory")
+
+	_, err = eb.relativeOnDisk(filepath.Join(t.TempDir(), "plan.md"))
+	require.ErrorIs(t, err, errOutsideRepository)
+}
+
 func TestExternalBackend_toRelative(t *testing.T) {
 	dir := setupExternalTestRepo(t)
 	eb, err := newExternalBackend(dir, "git")

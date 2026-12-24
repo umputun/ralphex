@@ -540,18 +540,25 @@ func displayStats(req executePlanRequest, baseLog *progress.Logger, runnerLog pr
 			// in worktree mode the archive exists only in the branch's history: the worktree is
 			// deleted moments later and the main checkout keeps the user's own untouched copy,
 			// so an unqualified path names a file that is about to resolve to nothing.
-			if req.WtPreserve != nil {
+			// a worktree still marked for retention means the move was not committed.
+			if req.WtPreserve != nil && !req.WtPreserve.Load() {
 				planNote = " (committed on branch " + branch + ")"
 			}
 		}
 	}
 	displayMeta(req.Colors, 2, planPath, planNote, branch, baseLog.Path())
+	wtKept := req.WtPreserve != nil && req.WtPreserve.Load()
 	if planMoveErr == nil {
+		// git status shows nothing for this copy, and git worktree remove deletes it without a warning
+		if wtKept {
+			req.Colors.Warn().Printf("  plan moved without a commit, worktree kept at %s - copy the plan before removing it\n",
+				req.GitSvc.Root())
+		}
 		return
 	}
 	// a retained worktree is about to stop being the working directory, so name it explicitly:
 	// a bare "git status" after the chdir back would inspect the main checkout instead.
-	if req.WtPreserve != nil && req.WtPreserve.Load() {
+	if wtKept {
 		root := req.GitSvc.Root()
 		req.Colors.Warn().Printf("  plan archive did not complete: %v\n"+
 			"  worktree kept at %s - inspect with git -C %s status, then git worktree remove %s before retrying\n",
@@ -827,14 +834,14 @@ func runWithWorktree(ctx context.Context, o opts, req executePlanRequest) (err e
 // cleanupWorktree restores the original working directory and removes the worktree.
 // removal is skipped when preserve is set, which covers the whole archive attempt: removal is
 // forced, so anything the attempt left in the worktree - a rename staged by a rejected commit
-// most of all - would go with it. the message is deliberately generic about what is there,
-// since an archive that failed before touching the tree leaves nothing to recover.
+// most of all, or a plan moved without a commit - would go with it. the message is deliberately generic
+// about what is there, since an archive that failed before touching the tree leaves nothing to recover.
 func cleanupWorktree(gitSvc *git.Service, origDir, wtPath string, preserve *atomic.Bool) {
 	if chdirErr := os.Chdir(origDir); chdirErr != nil {
 		fmt.Fprintf(os.Stderr, "warning: failed to restore working directory: %v\n", chdirErr)
 	}
 	if preserve.Load() {
-		fmt.Fprintf(os.Stderr, "worktree kept at %s: the plan archive did not complete\n"+
+		fmt.Fprintf(os.Stderr, "worktree kept at %s: the plan archive is not committed\n"+
 			"inspect with git -C %s status, then git worktree remove %s before retrying this plan\n",
 			wtPath, wtPath, wtPath)
 		return
@@ -978,17 +985,14 @@ func archivePlan(req executePlanRequest, log processor.Logger) (moved bool, err 
 
 	// armed before the move rather than on failure: a hook that hangs until the interrupt
 	// watcher's force-exit fires would otherwise have cleanup delete the worktree mid-archive,
-	// taking the staged rename with it. cleared again only once the archive has committed.
+	// taking the staged rename with it. cleared again only once the archive has committed: after a
+	// move without a commit the worktree holds the only archived copy.
 	if req.WtPreserve != nil {
 		req.WtPreserve.Store(true)
-		defer func() {
-			if err == nil {
-				req.WtPreserve.Store(false)
-			}
-		}()
 	}
 
-	if moveErr := req.GitSvc.MovePlanToCompleted(req.PlanFile); moveErr != nil {
+	movedOnly, moveErr := req.GitSvc.MovePlanToCompleted(req.PlanFile)
+	if moveErr != nil {
 		// under --serve the runner logger is the BroadcastLogger, which also publishes the warning
 		if w, ok := log.(web.WarnWriter); ok {
 			w.Warn("failed to move plan to completed: %v", moveErr)
@@ -996,6 +1000,9 @@ func archivePlan(req executePlanRequest, log processor.Logger) (moved bool, err 
 			log.Print("WARN: failed to move plan to completed: %v", moveErr)
 		}
 		return false, fmt.Errorf("move %s: %w", filepath.Base(req.PlanFile), moveErr)
+	}
+	if req.WtPreserve != nil && !movedOnly {
+		req.WtPreserve.Store(false)
 	}
 	return true, nil
 }
