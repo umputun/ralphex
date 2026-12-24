@@ -3582,6 +3582,45 @@ func TestArchivePlanWorktree(t *testing.T) {
 		assert.DirExists(t, run.wtPath, "cleanup must not discard the staged rename")
 	})
 
+	// the worktree holds the only archived copy when the task stopped tracking the plan
+	t.Run("move_without_commit_keeps_worktree", func(t *testing.T) {
+		run := setupWorktreeRun(t, true)
+		log := newLog(t)
+		require.NoError(t, os.WriteFile(filepath.Join(run.wtPath, ".gitignore"), []byte("docs/plans/\n"), 0o600))
+		runGit(t, run.wtPath, "rm", "--cached", run.planRel)
+		runGit(t, run.wtPath, "add", ".gitignore")
+		runGit(t, run.wtPath, "commit", "-m", "stop tracking plans")
+
+		req := run.archiveRequest(testColors())
+		moved, err := archivePlan(req, log)
+		require.NoError(t, err)
+		assert.True(t, moved)
+		assert.True(t, run.preserve.Load())
+
+		output := captureStdout(t, func() {
+			displayStats(req, log, log, git.DiffStats{}, "1s", "feature", moved, err)
+		})
+		assert.NotContains(t, output, "committed on branch")
+		assert.NotContains(t, output, "plan archive did not complete")
+		assert.Contains(t, output, "worktree kept at "+run.wtGitSvc.Root())
+
+		cleanupWorktree(run.mainGitSvc, run.mainDir, run.wtPath, run.preserve)
+		assert.FileExists(t, filepath.Join(run.wtPath, "docs", "plans", "completed", "feature.md"))
+	})
+
+	t.Run("already_archived_plan_releases_worktree", func(t *testing.T) {
+		run := setupWorktreeRun(t, true)
+		log := newLog(t)
+		require.NoError(t, os.MkdirAll(filepath.Join(run.wtPath, "docs", "plans", "completed"), 0o750))
+		runGit(t, run.wtPath, "mv", run.planRel, "docs/plans/completed/feature.md")
+		runGit(t, run.wtPath, "commit", "-m", "archive plan")
+
+		moved, err := archivePlan(run.archiveRequest(testColors()), log)
+		require.NoError(t, err)
+		assert.True(t, moved)
+		assert.False(t, run.preserve.Load())
+	})
+
 	// archiving is best effort: a rejected commit must not turn a finished run into a failure
 	t.Run("rejected_commit_keeps_run_green", func(t *testing.T) {
 		run := setupWorktreeRun(t, true)

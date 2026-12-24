@@ -9,11 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// errOutsideRepository marks a path that does not belong to the repository.
+// errOutsideRepository marks a path that has no parent directory inside the repository.
 var errOutsideRepository = errors.New("outside repository root")
 
 // externalBackend implements the backend interface by shelling out to the git CLI.
@@ -347,6 +348,81 @@ func (e *externalBackend) sameFileOnDisk(rel, other string) bool {
 	return os.SameFile(relInfo, otherInfo)
 }
 
+// hasChangesIn reports whether git sees a change in any of the paths. a path outside the repository has none.
+// a scoped status comes first, because git may print a name in another form than the caller holds, such as an
+// accent that macOS stores decomposed. it misses a file that git tracks in another case, so the names in the
+// full status are then compared without case.
+func (e *externalBackend) hasChangesIn(paths ...string) (bool, error) {
+	var rels []string
+	for _, path := range paths {
+		rel, err := e.relativeOnDisk(path)
+		if errors.Is(err, errOutsideRepository) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		rels = append(rels, rel)
+	}
+	if len(rels) == 0 {
+		return false, nil
+	}
+
+	out, err := e.run(append([]string{"status", "--porcelain", "-uall", "--"}, rels...)...)
+	if err != nil {
+		return false, fmt.Errorf("check file status: %w", err)
+	}
+	if out != "" {
+		return true, nil
+	}
+
+	// without --no-renames a staged rename is one line, and only its new path would be compared
+	out, err = e.run("status", "--porcelain", "-uall", "--no-renames")
+	if err != nil {
+		return false, fmt.Errorf("get status: %w", err)
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		changed := e.extractPathFromPorcelain(line)
+		if slices.ContainsFunc(rels, func(rel string) bool { return strings.EqualFold(rel, changed) }) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// relativeOnDisk is toRelative for a caller that has to know whether the path is really outside the repository.
+// it looks for the root among the parents with os.SameFile, because on macOS the root may be spelled in another
+// case. errOutsideRepository means that no parent is the root; any other error means that it could not tell.
+func (e *externalBackend) relativeOnDisk(path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		return e.toRelative(path)
+	}
+	root, err := os.Stat(e.path)
+	if err != nil {
+		return "", fmt.Errorf("stat repository root: %w", err)
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return "", fmt.Errorf("resolve directory of %q: %w", path, err)
+	}
+	for parent := dir; ; parent = filepath.Dir(parent) {
+		info, statErr := os.Stat(parent)
+		if statErr != nil {
+			return "", fmt.Errorf("stat parent of %q: %w", path, statErr)
+		}
+		if os.SameFile(root, info) {
+			rel, relErr := filepath.Rel(parent, filepath.Join(dir, filepath.Base(path)))
+			if relErr != nil {
+				return "", fmt.Errorf("relative path of %q: %w", path, relErr)
+			}
+			return filepath.ToSlash(rel), nil
+		}
+		if parent == filepath.Dir(parent) {
+			return "", errOutsideRepository
+		}
+	}
+}
+
 // add stages a file for commit.
 func (e *externalBackend) add(path string) error {
 	rel, err := e.toRelative(path)
@@ -550,10 +626,10 @@ func (e *externalBackend) toRelative(path string) (string, error) {
 
 	rel, err := filepath.Rel(e.path, path)
 	if err != nil {
-		return "", fmt.Errorf("path is %w: %w", errOutsideRepository, err)
+		return "", fmt.Errorf("path outside repository: %w", err)
 	}
 	if strings.HasPrefix(rel, "..") {
-		return "", fmt.Errorf("path %q is %w %q", path, errOutsideRepository, e.path)
+		return "", fmt.Errorf("path %q is outside repository root %q", path, e.path)
 	}
 	return filepath.ToSlash(rel), nil
 }

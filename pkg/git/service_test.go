@@ -1,6 +1,7 @@
 package git
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -516,6 +517,13 @@ func TestService_CreateBranchForPlan(t *testing.T) {
 	})
 }
 
+// failingStatusBackend is a backend whose check for changes always fails.
+type failingStatusBackend struct{ backend }
+
+func (failingStatusBackend) hasChangesIn(...string) (bool, error) {
+	return false, errors.New("status failed")
+}
+
 func TestService_MovePlanToCompleted(t *testing.T) {
 	t.Run("moves tracked file", func(t *testing.T) {
 		dir := setupExternalTestRepo(t)
@@ -533,7 +541,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		log := &mockLogger{}
 		svc.log = log
 
-		err = svc.MovePlanToCompleted(planFile)
+		_, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		// original file should not exist
@@ -561,7 +569,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		planFile := filepath.Join(plansDir, "untracked-feature.md")
 		require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
 
-		err = svc.MovePlanToCompleted(planFile)
+		_, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		// original file should not exist
@@ -591,7 +599,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		require.NoError(t, os.WriteFile(unrelated, []byte("wip"), 0o600))
 		require.NoError(t, svc.repo.add(unrelated))
 
-		err = svc.MovePlanToCompleted(planFile)
+		_, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		files := runGit(t, dir, "show", "--name-status", "--format=", "HEAD")
@@ -623,7 +631,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		require.NoError(t, os.WriteFile(unrelated, []byte("wip"), 0o600))
 		require.NoError(t, svc.repo.add(unrelated))
 
-		err = svc.MovePlanToCompleted(planFile)
+		_, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		files := runGit(t, dir, "show", "--name-status", "--format=", "HEAD")
@@ -666,8 +674,10 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 				planFile := filepath.Join(plansDir, "feature.md")
 				require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
 
-				require.NoError(t, svc.MovePlanToCompleted(planFile))
+				movedOnly, err := svc.MovePlanToCompleted(planFile)
+				require.NoError(t, err)
 
+				assert.True(t, movedOnly)
 				assert.NoFileExists(t, planFile)
 				assert.FileExists(t, filepath.Join(plansDir, "completed", "feature.md"))
 				headAfter, err := svc.HeadHash()
@@ -693,11 +703,158 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		runGit(t, dir, "add", "-f", ".gitignore", "docs/plans/feature.md")
 		runGit(t, dir, "commit", "-m", "add plan")
 
-		require.NoError(t, svc.MovePlanToCompleted(planFile))
+		movedOnly, err := svc.MovePlanToCompleted(planFile)
+		require.NoError(t, err)
 
+		assert.False(t, movedOnly)
 		files := runGit(t, dir, "ls-tree", "-r", "--name-only", "HEAD", "docs/")
 		assert.Equal(t, "docs/plans/completed/feature.md\n", files)
 		assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
+	})
+
+	// ignoredPlans returns a repository on a commit that tracks docs/plans/<name> and ignores the directory.
+	ignoredPlans := func(t *testing.T, name string) (svc *Service, dir, planFile string) {
+		t.Helper()
+		dir = setupExternalTestRepo(t)
+		svc, err := NewService(dir, noopServiceLogger())
+		require.NoError(t, err)
+		planFile = filepath.Join(dir, "docs", "plans", name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(planFile), 0o750))
+		require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("docs/plans/\n"), 0o600))
+		runGit(t, dir, "add", "-f", ".gitignore", "docs/plans/"+name)
+		runGit(t, dir, "commit", "-m", "add plan")
+		return svc, dir, planFile
+	}
+
+	t.Run("commits an ignored plan when completed is not ignored", func(t *testing.T) {
+		dir := setupExternalTestRepo(t)
+		svc, err := NewService(dir, noopServiceLogger())
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("docs/plans/*.md\n"), 0o600))
+		runGit(t, dir, "add", ".gitignore")
+		runGit(t, dir, "commit", "-m", "add gitignore")
+		planFile := filepath.Join(dir, "docs", "plans", "feature.md")
+		require.NoError(t, os.MkdirAll(filepath.Dir(planFile), 0o750))
+		require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
+
+		movedOnly, err := svc.MovePlanToCompleted(planFile)
+		require.NoError(t, err)
+
+		assert.False(t, movedOnly)
+		assert.Equal(t, "docs/plans/completed/feature.md\n", runGit(t, dir, "ls-tree", "-r", "--name-only", "HEAD", "docs/"))
+	})
+
+	t.Run("commits an untracked plan whose name git prints in another form", func(t *testing.T) {
+		for _, rel := range []string{"docs/plans/A -> B/fix.md", "docs/plans/cafe\u0301.md"} {
+			t.Run(rel, func(t *testing.T) {
+				dir := setupExternalTestRepo(t)
+				svc, err := NewService(dir, noopServiceLogger())
+				require.NoError(t, err)
+				planFile := filepath.Join(dir, filepath.FromSlash(rel))
+				if err = os.MkdirAll(filepath.Dir(planFile), 0o750); err != nil {
+					t.Skipf("name not allowed here: %v", err)
+				}
+				require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
+
+				movedOnly, err := svc.MovePlanToCompleted(planFile)
+				require.NoError(t, err)
+
+				assert.False(t, movedOnly)
+				assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
+			})
+		}
+	})
+
+	t.Run("reports a renamed plan removed from the index but not committed", func(t *testing.T) {
+		// only the source has a change: the caller holds the old name and completed/ is ignored
+		svc, dir, sourceFile := ignoredPlans(t, "20260512-foo.md")
+		runGit(t, dir, "rm", "--cached", "docs/plans/20260512-foo.md")
+
+		_, err := svc.MovePlanToCompleted(filepath.Join(filepath.Dir(sourceFile), "2026-05-12-foo.md"))
+		require.ErrorContains(t, err, "commit plan move")
+		assert.Equal(t, "D  docs/plans/20260512-foo.md\n", runGit(t, dir, "status", "--porcelain"))
+	})
+
+	t.Run("reports a tracked plan renamed during the run", func(t *testing.T) {
+		svc, dir, planFile := ignoredPlans(t, "2026-05-12-foo.md")
+		require.NoError(t, os.Rename(planFile, filepath.Join(filepath.Dir(planFile), "20260512-foo.md")))
+
+		_, err := svc.MovePlanToCompleted(planFile)
+		require.ErrorContains(t, err, "commit plan move")
+		assert.Equal(t, " D docs/plans/2026-05-12-foo.md\n", runGit(t, dir, "status", "--porcelain"))
+	})
+
+	t.Run("reports a failed status check", func(t *testing.T) {
+		svc, dir, planFile := ignoredPlans(t, "tracked.md")
+		planFile = filepath.Join(filepath.Dir(planFile), "ignored.md")
+		require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
+		svc.repo = failingStatusBackend{svc.repo}
+
+		_, err := svc.MovePlanToCompleted(planFile)
+		require.ErrorContains(t, err, "commit plan move")
+		assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
+	})
+
+	t.Run("leaves another plan alone when the plan is gone", func(t *testing.T) {
+		svc, dir, other := ignoredPlans(t, "Plan.md")
+		planFile := filepath.Join(filepath.Dir(other), "plan.md")
+		if _, err := os.Stat(planFile); err == nil {
+			t.Skip("filesystem is case-insensitive")
+		}
+
+		_, err := svc.MovePlanToCompleted(planFile)
+		require.ErrorContains(t, err, "move plan")
+		assert.FileExists(t, other)
+		assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
+	})
+
+	t.Run("plan entered in another case", func(t *testing.T) {
+		tests := []struct {
+			name      string
+			entered   string // path of the plan below the parent of the repository, as the user typed it
+			gitignore string
+			renamed   bool // the file has another case on disk than in git
+			committed bool // the move is committed, otherwise it must fail
+		}{
+			{name: "file name", entered: "Proj/docs/plans/plan.md", gitignore: "completed/\n", committed: true},
+			{name: "file name on disk", entered: "Proj/docs/plans/Plan.md", gitignore: "*.log\n", renamed: true, committed: true},
+			{name: "plans directory", entered: "Proj/docs/Plans/Plan.md", gitignore: "completed/\n"},
+			{name: "repository directory", entered: "proj/docs/plans/Plan.md", gitignore: "*.log\n"},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				parent, dir := t.TempDir(), setupExternalTestRepo(t)
+				require.NoError(t, os.Rename(dir, filepath.Join(parent, "Proj")))
+				dir = filepath.Join(parent, "Proj")
+				require.NoError(t, os.MkdirAll(filepath.Join(dir, "docs", "plans"), 0o750))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "docs", "plans", "Plan.md"), []byte("# Plan"), 0o600))
+				if _, err := os.Stat(filepath.Join(parent, "proj")); err != nil {
+					t.Skip("filesystem is case-sensitive")
+				}
+				planFile := filepath.Join(parent, filepath.FromSlash(tc.entered))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(tc.gitignore), 0o600))
+				runGit(t, dir, "add", ".gitignore", "docs/plans/Plan.md")
+				runGit(t, dir, "commit", "-m", "add plan")
+				if tc.renamed {
+					plans, tmp := filepath.Join(dir, "docs", "plans"), filepath.Join(parent, "tmp.md")
+					require.NoError(t, os.Rename(filepath.Join(plans, "Plan.md"), tmp))
+					require.NoError(t, os.Rename(tmp, filepath.Join(plans, "plan.md")))
+				}
+				svc, err := NewService(dir, noopServiceLogger())
+				require.NoError(t, err)
+
+				movedOnly, err := svc.MovePlanToCompleted(planFile)
+				if !tc.committed {
+					require.Error(t, err, "the deletion of docs/plans/Plan.md is not committed")
+					return
+				}
+				require.NoError(t, err)
+				assert.False(t, movedOnly)
+				assert.Equal(t, "docs/plans/completed/Plan.md\n", runGit(t, dir, "ls-tree", "-r", "--name-only", "HEAD", "docs/"))
+				assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
+			})
+		}
 	})
 
 	t.Run("creates completed directory", func(t *testing.T) {
@@ -718,7 +875,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		_, err = os.Stat(completedDir)
 		require.True(t, os.IsNotExist(err))
 
-		err = svc.MovePlanToCompleted(planFile)
+		_, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		// completed dir should now exist
@@ -746,8 +903,9 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		require.True(t, os.IsNotExist(err))
 
 		// should return nil (not error)
-		err = svc.MovePlanToCompleted(planFile)
+		movedOnly, err := svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
+		assert.False(t, movedOnly)
 
 		// should have logged skip message
 		require.Len(t, log.logs, 1)
@@ -772,7 +930,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		_, err = os.Stat(planFile)
 		require.True(t, os.IsNotExist(err))
 
-		err = svc.MovePlanToCompleted(planFile)
+		_, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		require.Len(t, log.logs, 1)
@@ -799,7 +957,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		_, err = os.Stat(planFile)
 		require.True(t, os.IsNotExist(err))
 
-		err = svc.MovePlanToCompleted(planFile)
+		_, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		require.Len(t, log.logs, 1)
@@ -827,7 +985,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		_, err = os.Stat(planFile)
 		require.True(t, os.IsNotExist(err))
 
-		err = svc.MovePlanToCompleted(planFile)
+		_, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		// renamed source should be gone
@@ -857,7 +1015,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		_, err = os.Stat(planFile)
 		require.True(t, os.IsNotExist(err))
 
-		err = svc.MovePlanToCompleted(planFile)
+		_, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		_, err = os.Stat(renamedPath)
@@ -896,7 +1054,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		_, err = os.Stat(planFile)
 		require.True(t, os.IsNotExist(err))
 
-		err = svc.MovePlanToCompleted(planFile)
+		_, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		// renamed source should be gone (was moved, not abandoned)
@@ -943,7 +1101,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 
 		statusBefore := runGit(t, dir, "status", "--porcelain")
 
-		err = svc.MovePlanToCompleted(planFile)
+		_, err = svc.MovePlanToCompleted(planFile)
 		require.Error(t, err, "a collision is not an archived plan and must not report success")
 		assert.Contains(t, err.Error(), "refusing to overwrite")
 
@@ -981,7 +1139,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 
 		statusBefore := runGit(t, dir, "status", "--porcelain")
 
-		err = svc.MovePlanToCompleted(planFile)
+		_, err = svc.MovePlanToCompleted(planFile)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "refusing to overwrite")
 
@@ -2003,7 +2161,7 @@ func TestService_CommitWithTrailer(t *testing.T) {
 		require.NoError(t, svc.repo.add(planFile))
 		require.NoError(t, svc.repo.commit("add plan"))
 
-		err = svc.MovePlanToCompleted(planFile)
+		_, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		out := runGit(t, dir, "log", "-1", "--format=%B")
