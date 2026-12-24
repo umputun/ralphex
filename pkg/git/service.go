@@ -33,6 +33,7 @@ type backend interface {
 	diffFingerprint() (string, error)
 	isDirty() (bool, error)
 	fileHasChanges(path string) (bool, error)
+	isIgnored(path string) (bool, error)
 	hasChangesOtherThan(path string) ([]string, error)
 	operationInProgress() (string, error)
 	add(path string) error
@@ -300,6 +301,7 @@ func (s *Service) CreateBranchForPlan(planFile, defaultBranch, branchOverride st
 // branchOverride, when non-empty, is used directly instead of deriving the name from planFile.
 // ordinary uncommitted files in the source checkout are logged but do not block creation. an
 // uncommitted selected plan is copied into the worktree and committed on the feature branch.
+// an ignored plan that was never committed is an error: the worktree would not contain it.
 func (s *Service) CreateWorktreeForPlan(planFile, defaultBranch, branchOverride string) (string, bool, error) {
 	planFile = s.resolveFilesystemCase(planFile)
 
@@ -320,6 +322,16 @@ func (s *Service) CreateWorktreeForPlan(planFile, defaultBranch, branchOverride 
 	branchName, planHasChanges, err := s.preparePlanBranch(planFile, true, defaultBranch, branchOverride)
 	if err != nil {
 		return "", false, err
+	}
+
+	// without the plan in the worktree, the run would fall back to an archived plan of the same name
+	ignored, err := s.repo.isIgnored(planFile)
+	if err != nil {
+		return "", false, fmt.Errorf("check if plan is ignored: %w", err)
+	}
+	if ignored {
+		return "", false, fmt.Errorf("plan %s is ignored and not committed, so the worktree would not contain it; "+
+			"commit it with git add -f, or run without --worktree", planFile)
 	}
 
 	// create worktree with branch
