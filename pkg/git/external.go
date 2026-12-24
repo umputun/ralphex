@@ -290,6 +290,32 @@ func (e *externalBackend) isIgnored(path string) (bool, error) {
 	return false, fmt.Errorf("check ignored file: %w: %s", err, strings.TrimSpace(stderr.String()))
 }
 
+// fileAt returns the content of a file in the commit rev points to, and whether the commit has it.
+func (e *externalBackend) fileAt(rev, rel string) (content string, found bool, err error) {
+	entry, err := e.run("ls-tree", rev, "--", rel)
+	if err != nil {
+		return "", false, fmt.Errorf("look for %s in %s: %w", rel, rev, err)
+	}
+	if entry == "" {
+		return "", false, nil
+	}
+	content, err = e.run("cat-file", "blob", rev+":"+rel)
+	if err != nil {
+		return "", false, fmt.Errorf("read %s in %s: %w", rel, rev, err)
+	}
+	return content, true, nil
+}
+
+// lastCommitWith returns the newest commit of rev whose message contains text, or an empty string when there
+// is none.
+func (e *externalBackend) lastCommitWith(rev, text string) (string, error) {
+	out, err := e.run("rev-list", "--max-count=1", "--fixed-strings", "--grep="+text, rev, "--")
+	if err != nil {
+		return "", fmt.Errorf("find commit in %s: %w", rev, err)
+	}
+	return out, nil
+}
+
 // operationMarkers maps git state paths to the unfinished operations they signal.
 var operationMarkers = []struct{ path, operation string }{
 	{"MERGE_HEAD", "merge"},
@@ -477,9 +503,9 @@ func (e *externalBackend) moveFile(src, dst string) error {
 	return nil
 }
 
-// commit creates a commit with the given message.
-func (e *externalBackend) commit(msg string) error {
-	_, err := e.run("commit", "-m", msg)
+// commit creates a commit with the given message. flags are passed to git commit.
+func (e *externalBackend) commit(msg string, flags ...string) error {
+	_, err := e.run(append([]string{"commit", "-m", msg}, flags...)...)
 	if err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}

@@ -35,12 +35,14 @@ type backend interface {
 	isDirty() (bool, error)
 	fileHasChanges(path string) (bool, error)
 	isIgnored(path string) (bool, error)
+	fileAt(rev, rel string) (content string, found bool, err error)
+	lastCommitWith(rev, text string) (string, error)
 	hasChangesOtherThan(path string) ([]string, error)
 	operationInProgress() (string, error)
 	hasChangesIn(paths ...string) (bool, error)
 	add(path string) error
 	moveFile(src, dst string) error
-	commit(msg string) error
+	commit(msg string, flags ...string) error
 	commitFiles(msg string, paths ...string) error
 	createInitialCommit(msg string) error
 	diffStats(baseBranch string) (DiffStats, error)
@@ -48,6 +50,10 @@ type backend interface {
 	removeWorktree(path string) error
 	pruneWorktrees() error
 }
+
+// addPlanMessage starts the message of the commit that puts a plan on its feature branch.
+// branchKeepsPlan looks for it to find the plan as the user last gave it.
+const addPlanMessage = "add plan: "
 
 // DiffStats holds statistics about changes between two commits.
 type DiffStats struct {
@@ -285,7 +291,7 @@ func (s *Service) CreateBranchForPlan(planFile, defaultBranch, branchOverride st
 		if err := s.repo.add(planFile); err != nil {
 			return fmt.Errorf("stage plan file: %w", err)
 		}
-		if err := s.repo.commit(s.appendTrailer("add plan: " + branchName)); err != nil {
+		if err := s.repo.commit(s.appendTrailer(addPlanMessage + branchName)); err != nil {
 			return fmt.Errorf("commit plan file: %w", err)
 		}
 	}
@@ -302,7 +308,8 @@ func (s *Service) CreateBranchForPlan(planFile, defaultBranch, branchOverride st
 // defaultBranch is the resolved default branch name (e.g. "main", "develop").
 // branchOverride, when non-empty, is used directly instead of deriving the name from planFile.
 // ordinary uncommitted files in the source checkout are logged but do not block creation. an
-// uncommitted selected plan is copied into the worktree and committed on the feature branch.
+// uncommitted selected plan is copied into the worktree and committed on the feature branch, unless
+// that branch already has it and the plan was not edited since: its copy then holds the finished tasks.
 // an ignored plan that was never committed is an error: the worktree would not contain it.
 func (s *Service) CreateWorktreeForPlan(planFile, defaultBranch, branchOverride string) (string, bool, error) {
 	planFile = s.resolveFilesystemCase(planFile)
@@ -337,6 +344,18 @@ func (s *Service) CreateWorktreeForPlan(planFile, defaultBranch, branchOverride 
 			planFile, branchName)
 	}
 
+	// checked before the worktree exists, so a failed check leaves nothing to clean up
+	if planHasChanges && s.repo.branchExists(branchName) {
+		keep, keepErr := s.branchKeepsPlan(planFile, branchName)
+		if keepErr != nil {
+			return "", false, fmt.Errorf("compare plan with branch %q: %w", branchName, keepErr)
+		}
+		if keep {
+			s.log.Printf("branch %s already has this plan, using its copy; pass a new --branch to start over\n", branchName)
+			planHasChanges = false
+		}
+	}
+
 	// create worktree with branch
 	if s.repo.branchExists(branchName) {
 		s.log.Printf("creating worktree with existing branch: %s\n", branchName)
@@ -360,6 +379,84 @@ func (s *Service) CreateWorktreeForPlan(planFile, defaultBranch, branchOverride 
 	}
 
 	return wtPath, planHasChanges, nil
+}
+
+// branchKeepsPlan reports whether an existing branch already has a plan that HEAD does not have, and planFile
+// was not edited since the last "add plan" commit put it there. Copying planFile again would then only undo
+// the ticks of the finished tasks. The branch may hold the plan under the other date form of its name. A plan
+// that the branch holds only in completed/ does not count.
+func (s *Service) branchKeepsPlan(planFile, branch string) (bool, error) {
+	source, err := os.ReadFile(filepath.Clean(planFile))
+	if err != nil {
+		return false, fmt.Errorf("read plan: %w", err)
+	}
+	rel, err := s.relativeInRepo(planFile)
+	if err != nil {
+		return false, err
+	}
+
+	// a change to a committed plan is an edit, also when it only unticks a plan that a merge brought to HEAD
+	if _, committed, headErr := s.planAt("HEAD", rel); headErr != nil || committed {
+		return false, headErr
+	}
+
+	ref := "refs/heads/" + branch
+	_, found, err := s.planAt(ref, rel)
+	if err != nil || !found {
+		return false, err
+	}
+	added, err := s.repo.lastCommitWith(ref, addPlanMessage+branch)
+	if err != nil {
+		return false, fmt.Errorf("last added plan: %w", err)
+	}
+	if added == "" {
+		return false, nil
+	}
+	before, _, err := s.planAt(added, rel)
+	if err != nil {
+		return false, err
+	}
+
+	// git may store other line endings than the file has, and the backend trims the end of its output
+	normalize := func(text string) string {
+		return strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), " \t\r\n")
+	}
+	return normalize(before) == normalize(string(source)), nil
+}
+
+// planAt returns the plan in the commit rev points to, under its own name or else the other date form of it.
+func (s *Service) planAt(rev, rel string) (content string, found bool, err error) {
+	names := []string{rel}
+	if alt := plan.AltDateBasename(filepath.Base(rel)); alt != "" {
+		names = append(names, filepath.Join(filepath.Dir(rel), alt))
+	}
+	for _, name := range names {
+		content, found, err = s.repo.fileAt(rev, filepath.ToSlash(name))
+		if err != nil {
+			return "", false, fmt.Errorf("find plan: %w", err)
+		}
+		if found {
+			return content, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// relativeInRepo returns the path of a file relative to the repository root. A link is followed to its target.
+func (s *Service) relativeInRepo(file string) (string, error) {
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return "", fmt.Errorf("resolve path: %w", err)
+	}
+	// resolve symlinks to match s.repo.root() which is also resolved (via EvalSymlinks in NewService)
+	if abs, err = filepath.EvalSymlinks(abs); err != nil {
+		return "", fmt.Errorf("eval symlinks: %w", err)
+	}
+	rel, err := filepath.Rel(s.repo.root(), abs)
+	if err != nil {
+		return "", fmt.Errorf("relative path: %w", err)
+	}
+	return rel, nil
 }
 
 // CommitPlanFile stages and commits a plan file on the current branch.
@@ -395,7 +492,9 @@ func (s *Service) CommitPlanFile(planFile, mainRepoRoot string) error {
 	if err := s.repo.add(localPlan); err != nil {
 		return fmt.Errorf("stage plan file: %w", err)
 	}
-	if err := s.repo.commit(s.appendTrailer("add plan: " + branchName)); err != nil {
+	// the branch may already have this text, when the user took its copy back. an empty commit then records it
+	// as the plan the user last gave, for branchKeepsPlan.
+	if err := s.repo.commit(s.appendTrailer(addPlanMessage+branchName), "--allow-empty"); err != nil {
 		return fmt.Errorf("commit plan file: %w", err)
 	}
 	return nil
@@ -404,18 +503,9 @@ func (s *Service) CommitPlanFile(planFile, mainRepoRoot string) error {
 // copyToWorktree copies a file from the main repo working tree into the worktree,
 // preserving its relative path from the repo root.
 func (s *Service) copyToWorktree(srcPath, wtPath string) error {
-	absSrc, err := filepath.Abs(srcPath)
+	relPath, err := s.relativeInRepo(srcPath)
 	if err != nil {
-		return fmt.Errorf("resolve source path: %w", err)
-	}
-	// resolve symlinks to match s.repo.root() which is also resolved (via EvalSymlinks in NewService)
-	absSrc, err = filepath.EvalSymlinks(absSrc)
-	if err != nil {
-		return fmt.Errorf("eval symlinks for source: %w", err)
-	}
-	relPath, err := filepath.Rel(s.repo.root(), absSrc)
-	if err != nil {
-		return fmt.Errorf("relative path: %w", err)
+		return err
 	}
 
 	dstPath := filepath.Join(wtPath, relPath)
@@ -423,7 +513,7 @@ func (s *Service) copyToWorktree(srcPath, wtPath string) error {
 		return fmt.Errorf("create directories: %w", err)
 	}
 
-	src, err := os.Open(absSrc)
+	src, err := os.Open(filepath.Clean(srcPath))
 	if err != nil {
 		return fmt.Errorf("open source: %w", err)
 	}
