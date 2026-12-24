@@ -1533,6 +1533,7 @@ func TestService_CreateWorktreeForPlan(t *testing.T) {
 	})
 
 	t.Run("fails when branch is checked out in another worktree", func(t *testing.T) {
+		t.Setenv("LC_ALL", "C")
 		dir := setupExternalTestRepo(t)
 		svc, err := NewService(dir, noopServiceLogger())
 		require.NoError(t, err)

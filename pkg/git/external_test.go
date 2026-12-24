@@ -527,6 +527,8 @@ func TestExternalBackend_operationInProgress(t *testing.T) {
 }
 
 func TestExternalBackend_GitWarnings(t *testing.T) {
+	t.Setenv("LC_ALL", "C")
+
 	t.Run("warning about an unreadable directory is not a change", func(t *testing.T) {
 		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 			t.Skip("needs a directory that git cannot open")
