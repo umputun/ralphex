@@ -842,7 +842,8 @@ func cleanupWorktree(gitSvc *git.Service, origDir, wtPath string, preserve *atom
 	}
 	if preserve.Load() {
 		fmt.Fprintf(os.Stderr, "worktree kept at %s: the plan archive is not committed\n"+
-			"inspect with git -C %s status, then git worktree remove %s before retrying this plan\n",
+			"inspect with git -C %s status --ignored and copy anything you need, "+
+			"then git worktree remove %s before retrying this plan\n",
 			wtPath, wtPath, wtPath)
 		return
 	}

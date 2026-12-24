@@ -136,9 +136,9 @@ The `hg2git.sh` script only handles the specific git subcommands that ralphex's 
 
 `EnsureLocalGitignore` creates `.ralphex/.gitignore` to exclude runtime artifacts. With an hg backend, this file is harmless (stays inside `.ralphex/` and ignores itself). Users must maintain `.hgignore` separately for hg-level ignoring.
 
-### An ignored plan is not committed
+### An ignored plan may stay uncommitted
 
-A plan that `.hgignore` ignores is moved to `completed/` and not committed.
+A plan that hg does not track is moved without a commit when `.hgignore` covers `completed/` too. When it covers only the active plan, the plan is committed in `completed/`.
 
 ### Error messages use git subcommand names
 

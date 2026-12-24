@@ -510,8 +510,8 @@ func (s *Service) MovePlanToCompleted(planFile string) (movedOnly bool, err erro
 		return false, nil
 	}
 
-	// paths come from the branch taken, never from re-testing the file. git mv stages the
-	// source deletion, so the source must be committed alongside the destination or the
+	// the source and destination come from the branch taken, never from re-testing the file. git mv
+	// stages the source deletion, so the source must be committed alongside the destination or the
 	// rename is only half recorded. The fallback carries no such guarantee - an untracked
 	// source reaches it, but so does a tracked one when the destination already exists -
 	// and naming a path git does not know fails the whole commit.
@@ -550,6 +550,16 @@ func (s *Service) MovePlanToCompleted(planFile string) (movedOnly bool, err erro
 			s.log.Printf("warning: failed to stage moved plan: %v\n", addErr)
 		}
 		commitPaths = []string{destPath}
+	}
+	if planFile != sourceFile {
+		// git may still track the name from before a rename during the run, and its deletion belongs here
+		oldNameChanged, changesErr := s.repo.fileHasChanges(planFile)
+		if changesErr != nil {
+			return false, fmt.Errorf("check original plan name: %w", changesErr)
+		}
+		if oldNameChanged {
+			commitPaths = append(commitPaths, planFile)
+		}
 	}
 
 	// commit the move, restricted to the plan paths. a bare commit would take the whole
