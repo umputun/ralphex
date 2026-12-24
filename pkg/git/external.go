@@ -269,7 +269,12 @@ func (e *externalBackend) isIgnored(path string) (bool, error) {
 		return false, err
 	}
 
-	_, err = e.run("check-ignore", "-q", "--", rel)
+	// not e.run: it drops the exit code when git also writes a warning or a trace to stderr
+	cmd := exec.CommandContext(context.Background(), e.command, "check-ignore", "-q", "--", rel)
+	cmd.Dir = e.path
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	err = cmd.Run()
 	if err == nil {
 		return true, nil
 	}
@@ -278,7 +283,7 @@ func (e *externalBackend) isIgnored(path string) (bool, error) {
 	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
 		return false, nil
 	}
-	return false, fmt.Errorf("check ignored file: %w", err)
+	return false, fmt.Errorf("check ignored file: %w: %s", err, strings.TrimSpace(stderr.String()))
 }
 
 // operationMarkers maps git state paths to the unfinished operations they signal.

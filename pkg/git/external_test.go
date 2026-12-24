@@ -512,6 +512,13 @@ func TestExternalBackend_isIgnored(t *testing.T) {
 		})
 	}
 
+	t.Run("stderr output does not hide the answer", func(t *testing.T) {
+		t.Setenv("GIT_TRACE", "1")
+		ignored, err := eb.isIgnored("plan.md")
+		require.NoError(t, err)
+		assert.False(t, ignored)
+	})
+
 	t.Run("git failure is not an answer", func(t *testing.T) {
 		require.NoError(t, os.RemoveAll(filepath.Join(dir, ".git")))
 		_, err := eb.isIgnored("plan.md")

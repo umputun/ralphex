@@ -331,7 +331,8 @@ func (s *Service) CreateWorktreeForPlan(planFile, defaultBranch, branchOverride 
 	}
 	if ignored {
 		return "", false, fmt.Errorf("plan %s is ignored and not committed, so the worktree would not contain it; "+
-			"commit it with git add -f, or run without --worktree", planFile)
+			"run git add -f and git commit on it first, and if branch %q already exists, pass a new one with --branch",
+			planFile, branchName)
 	}
 
 	// create worktree with branch
