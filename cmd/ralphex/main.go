@@ -561,7 +561,8 @@ func displayStats(req executePlanRequest, baseLog *progress.Logger, runnerLog pr
 	if wtKept {
 		root := req.GitSvc.Root()
 		req.Colors.Warn().Printf("  plan archive did not complete: %v\n"+
-			"  worktree kept at %s - inspect with git -C %s status, then git worktree remove %s before retrying\n",
+			"  worktree kept at %s - inspect with git -C %s status --ignored and copy anything you need, "+
+			"then git worktree remove %s before retrying\n",
 			planMoveErr, root, root, root)
 		return
 	}

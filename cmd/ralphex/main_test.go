@@ -3660,7 +3660,7 @@ func TestArchivePlanWorktree(t *testing.T) {
 		require.NoError(t, err, "a failed archive must leave the run successful")
 		assert.True(t, run.preserve.Load())
 		assert.Contains(t, output, "worktree kept at "+run.wtGitSvc.Root())
-		assert.Contains(t, output, "git -C "+run.wtGitSvc.Root()+" status")
+		assert.Contains(t, output, "git -C "+run.wtGitSvc.Root()+" status --ignored")
 
 		cleanupWorktree(run.mainGitSvc, run.mainDir, run.wtPath, run.preserve)
 		assert.DirExists(t, run.wtPath)

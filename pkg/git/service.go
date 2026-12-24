@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/umputun/ralphex/pkg/plan"
@@ -510,13 +511,6 @@ func (s *Service) MovePlanToCompleted(planFile string) (movedOnly bool, err erro
 		return false, nil
 	}
 
-	// the source and destination come from the branch taken, never from re-testing the file. git mv
-	// stages the source deletion, so the source must be committed alongside the destination or the
-	// rename is only half recorded. The fallback carries no such guarantee - an untracked
-	// source reaches it, but so does a tracked one when the destination already exists -
-	// and naming a path git does not know fails the whole commit.
-	commitPaths := []string{destPath, sourceFile}
-
 	// use git mv
 	err = s.repo.moveFile(sourceFile, destPath)
 	onDisk := s.resolveFilesystemCase(sourceFile)
@@ -524,7 +518,6 @@ func (s *Service) MovePlanToCompleted(planFile string) (movedOnly bool, err erro
 		// git mv needs the name git tracks, and on macOS the caller may hold it in another case. a source
 		// that is gone is not looked up: the match would be another plan
 		sourceFile, destPath = onDisk, filepath.Join(completedDir, filepath.Base(onDisk))
-		commitPaths = []string{destPath, sourceFile}
 		err = s.repo.moveFile(sourceFile, destPath)
 	}
 	if err != nil {
@@ -549,16 +542,15 @@ func (s *Service) MovePlanToCompleted(planFile string) (movedOnly bool, err erro
 		if addErr := s.repo.add(destPath); addErr != nil {
 			s.log.Printf("warning: failed to stage moved plan: %v\n", addErr)
 		}
-		commitPaths = []string{destPath}
 	}
-	if planFile != sourceFile {
-		// git may still track the name from before a rename during the run, and its deletion belongs here
-		oldNameChanged, changesErr := s.repo.fileHasChanges(planFile)
-		if changesErr != nil {
-			return false, fmt.Errorf("check original plan name: %w", changesErr)
-		}
-		if oldNameChanged {
-			commitPaths = append(commitPaths, planFile)
+
+	// the names the plan had before the move belong to the commit only when git has a change there:
+	// without its deletion the plan stays active, and naming a path git does not know fails the whole
+	// commit. when the check fails, the commit runs and reports the error.
+	commitPaths := []string{destPath}
+	for _, name := range slices.Compact([]string{sourceFile, planFile}) {
+		if changed, statusErr := s.repo.fileHasChanges(name); statusErr != nil || changed {
+			commitPaths = append(commitPaths, name)
 		}
 	}
 

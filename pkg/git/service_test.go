@@ -785,40 +785,45 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 	})
 
 	// a finished plan stays active in docs/plans when the deletion of its old name is not committed
-	t.Run("commits the old name of a plan renamed during the run", func(t *testing.T) {
+	t.Run("commits the names a plan had before the move", func(t *testing.T) {
+		const dashed, compact = "docs/plans/2026-05-12-foo.md", "docs/plans/20260512-foo.md"
 		tests := []struct {
-			name          string
-			oldCommitted  bool
-			copyCommitted bool
+			name     string
+			steps    [][]string
+			archived string
 		}{
-			{name: "committed plan", oldCommitted: true},
-			{name: "plan staged but never committed"},
-			{name: "renamed copy committed without the deletion", oldCommitted: true, copyCommitted: true},
+			{name: "committed plan renamed by mv", archived: "20260512-foo.md",
+				steps: [][]string{{"git", "add", dashed}, {"git", "commit", "-m", "add"}, {"mv", dashed, compact}}},
+			{name: "committed plan renamed by git mv", archived: "20260512-foo.md",
+				steps: [][]string{{"git", "add", dashed}, {"git", "commit", "-m", "add"}, {"git", "mv", dashed, compact}}},
+			{name: "renamed copy committed without the deletion", archived: "20260512-foo.md",
+				steps: [][]string{{"git", "add", dashed}, {"git", "commit", "-m", "add"}, {"mv", dashed, compact},
+					{"git", "add", compact}, {"git", "commit", "-m", "add renamed"}}},
+			{name: "staged plan renamed by mv", archived: "20260512-foo.md",
+				steps: [][]string{{"git", "add", dashed}, {"mv", dashed, compact}}},
+			{name: "staged plan not renamed", archived: "2026-05-12-foo.md", steps: [][]string{{"git", "add", dashed}}},
 		}
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
 				dir := setupExternalTestRepo(t)
 				svc, err := NewService(dir, noopServiceLogger())
 				require.NoError(t, err)
-				planFile := filepath.Join(dir, "docs", "plans", "2026-05-12-foo.md")
+				planFile := filepath.Join(dir, dashed)
 				require.NoError(t, os.MkdirAll(filepath.Dir(planFile), 0o750))
 				require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
-				require.NoError(t, svc.repo.add(planFile))
-				if tc.oldCommitted {
-					require.NoError(t, svc.repo.commit("add plan"))
-				}
-				renamed := filepath.Join(filepath.Dir(planFile), "20260512-foo.md")
-				require.NoError(t, os.Rename(planFile, renamed))
-				if tc.copyCommitted {
-					require.NoError(t, svc.repo.add(renamed))
-					require.NoError(t, svc.repo.commit("add renamed plan"))
+				for _, step := range tc.steps {
+					if step[0] == "git" {
+						runGit(t, dir, step[1:]...)
+						continue
+					}
+					require.NoError(t, os.Rename(filepath.Join(dir, step[1]), filepath.Join(dir, step[2])))
 				}
 
 				movedOnly, err := svc.MovePlanToCompleted(planFile)
 				require.NoError(t, err)
 
 				assert.False(t, movedOnly)
-				assert.Equal(t, "docs/plans/completed/20260512-foo.md\n",
+				assert.Equal(t, "docs/plans/completed/"+tc.archived+"\n",
 					runGit(t, dir, "ls-tree", "-r", "--name-only", "HEAD", "docs/"))
 				assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
 			})
