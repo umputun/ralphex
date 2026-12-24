@@ -634,6 +634,72 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 			"unrelated file must remain staged, not unstaged or discarded")
 	})
 
+	t.Run("moves a plan git does not track without a commit", func(t *testing.T) {
+		tests := []struct {
+			name      string
+			gitignore string
+			outside   bool // plan lives outside the repository
+		}{
+			{name: "ignored plans directory", gitignore: "docs/plans/\n"},
+			{name: "ignored completed directory", gitignore: "completed/\n"},
+			{name: "outside the repository", outside: true},
+		}
+
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				dir := setupExternalTestRepo(t)
+				log := &mockLogger{}
+				svc, err := NewService(dir, log)
+				require.NoError(t, err)
+
+				require.NoError(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(tc.gitignore), 0o600))
+				runGit(t, dir, "add", ".gitignore")
+				runGit(t, dir, "commit", "-m", "add gitignore")
+				headBefore, err := svc.HeadHash()
+				require.NoError(t, err)
+
+				plansDir := filepath.Join(dir, "docs", "plans")
+				if tc.outside {
+					plansDir = t.TempDir()
+				}
+				require.NoError(t, os.MkdirAll(plansDir, 0o750))
+				planFile := filepath.Join(plansDir, "feature.md")
+				require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
+
+				require.NoError(t, svc.MovePlanToCompleted(planFile))
+
+				assert.NoFileExists(t, planFile)
+				assert.FileExists(t, filepath.Join(plansDir, "completed", "feature.md"))
+				headAfter, err := svc.HeadHash()
+				require.NoError(t, err)
+				assert.Equal(t, headBefore, headAfter)
+				assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
+				require.Len(t, log.logs, 1, "no staging warning")
+				assert.Contains(t, log.logs[0], "moved plan")
+			})
+		}
+	})
+
+	t.Run("commits the move of a tracked plan in an ignored directory", func(t *testing.T) {
+		dir := setupExternalTestRepo(t)
+		svc, err := NewService(dir, noopServiceLogger())
+		require.NoError(t, err)
+
+		plansDir := filepath.Join(dir, "docs", "plans")
+		require.NoError(t, os.MkdirAll(plansDir, 0o750))
+		planFile := filepath.Join(plansDir, "feature.md")
+		require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("docs/plans/\n"), 0o600))
+		runGit(t, dir, "add", "-f", ".gitignore", "docs/plans/feature.md")
+		runGit(t, dir, "commit", "-m", "add plan")
+
+		require.NoError(t, svc.MovePlanToCompleted(planFile))
+
+		files := runGit(t, dir, "ls-tree", "-r", "--name-only", "HEAD", "docs/")
+		assert.Equal(t, "docs/plans/completed/feature.md\n", files)
+		assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
+	})
+
 	t.Run("creates completed directory", func(t *testing.T) {
 		dir := setupExternalTestRepo(t)
 		svc, err := NewService(dir, noopServiceLogger())

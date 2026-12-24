@@ -211,6 +211,8 @@ After successful execution, ralphex moves the plan file into `docs/plans/complet
 
 Under `--worktree` the archive is committed on the feature branch, alongside the ticked plan. The copy in your main checkout is left exactly as it was — for a plan you never committed, it stays there unticked even after the branch merges. Delete it yourself if you don't want it.
 
+A plan that git ignores, or one outside the repository, is moved without a commit.
+
 **How to disable:**
 
 Set `move_plan_on_completion = false` in `~/.config/ralphex/config` or `.ralphex/config`. Default is `true`.

@@ -13,6 +13,9 @@ import (
 	"strings"
 )
 
+// errOutsideRepository marks a path that does not belong to the repository.
+var errOutsideRepository = errors.New("outside repository root")
+
 // externalBackend implements the backend interface by shelling out to the git CLI.
 type externalBackend struct {
 	path    string // absolute path to repository root
@@ -547,10 +550,10 @@ func (e *externalBackend) toRelative(path string) (string, error) {
 
 	rel, err := filepath.Rel(e.path, path)
 	if err != nil {
-		return "", fmt.Errorf("path outside repository: %w", err)
+		return "", fmt.Errorf("path is %w: %w", errOutsideRepository, err)
 	}
 	if strings.HasPrefix(rel, "..") {
-		return "", fmt.Errorf("path %q is outside repository root %q", path, e.path)
+		return "", fmt.Errorf("path %q is %w %q", path, errOutsideRepository, e.path)
 	}
 	return filepath.ToSlash(rel), nil
 }

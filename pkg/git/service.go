@@ -473,6 +473,7 @@ func (s *Service) RemoveWorktree(path string) error {
 // repository are left staged rather than swept into it.
 // Creates the completed/ directory if it doesn't exist.
 // Uses git mv if the file is tracked, falls back to os.Rename for untracked files.
+// A plan that git ignores or that lives outside the repository is moved without a commit.
 // If the source file doesn't exist but the destination does, logs a message and returns nil.
 // Also returns nil when the source is missing and a basename with the alternate date-prefix
 // convention (YYYY-MM-DD ↔ YYYYMMDD) exists in completed/, treating an LLM-driven
@@ -499,7 +500,7 @@ func (s *Service) MovePlanToCompleted(planFile string) error {
 	// rename is only half recorded. The fallback carries no such guarantee - an untracked
 	// source reaches it, but so does a tracked one when the destination already exists -
 	// and naming a path git does not know fails the whole commit.
-	commitPaths := []string{destPath}
+	commitPaths := []string{destPath, sourceFile}
 
 	// use git mv
 	if err := s.repo.moveFile(sourceFile, destPath); err != nil {
@@ -514,12 +515,16 @@ func (s *Service) MovePlanToCompleted(planFile string) error {
 		if renameErr := os.Rename(sourceFile, destPath); renameErr != nil {
 			return fmt.Errorf("move plan: %w", renameErr)
 		}
+		// an ignored plan or one outside the repository is not git's to commit, so the move ends here
+		if !s.hasChangesIn(sourceFile, destPath) {
+			s.log.Printf("moved plan to %s without a commit\n", destPath)
+			return nil
+		}
 		// stage the new location - log if fails but continue
 		if addErr := s.repo.add(destPath); addErr != nil {
 			s.log.Printf("warning: failed to stage moved plan: %v\n", addErr)
 		}
-	} else {
-		commitPaths = append(commitPaths, sourceFile)
+		commitPaths = []string{destPath}
 	}
 
 	// commit the move, restricted to the plan paths. a bare commit would take the whole
@@ -532,6 +537,21 @@ func (s *Service) MovePlanToCompleted(planFile string) error {
 
 	s.log.Printf("moved plan to %s\n", destPath)
 	return nil
+}
+
+// hasChangesIn reports whether git sees a change in any of the paths. Ignored paths and paths outside
+// the repository have none. A failed check counts as a change, so the commit still runs and reports it.
+func (s *Service) hasChangesIn(paths ...string) bool {
+	for _, path := range paths {
+		changed, err := s.repo.fileHasChanges(path)
+		if errors.Is(err, errOutsideRepository) {
+			continue
+		}
+		if err != nil || changed {
+			return true
+		}
+	}
+	return false
 }
 
 // resolvePlanMoveTargets determines the source and destination for MovePlanToCompleted,
