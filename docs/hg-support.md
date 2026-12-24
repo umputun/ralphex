@@ -136,9 +136,9 @@ The `hg2git.sh` script only handles the specific git subcommands that ralphex's 
 
 `EnsureLocalGitignore` creates `.ralphex/.gitignore` to exclude runtime artifacts. With an hg backend, this file is harmless (stays inside `.ralphex/` and ignores itself). Users must maintain `.hgignore` separately for hg-level ignoring.
 
-### Error messages hardcode "git"
+### Error messages use git subcommand names
 
-When VCS operations fail, error messages in ralphex's output will say `git <subcommand>: ...` regardless of the configured VCS command. This is because the Go code hardcodes "git" in error format strings. This is cosmetic but may be initially confusing when reading logs for hg backend failures.
+When a VCS operation fails, the error usually contains the configured command and the git subcommand ralphex asked for, after ralphex's own description of the step, for example `get status: /path/to/hg2git.sh status: ...`. What follows is the output of the script, or its exit status when it printed nothing. A few checks, such as `check HEAD: ...` and `get current branch: ...`, do not name the command and may show only the exit status.
 
 ### Status format conversion
 

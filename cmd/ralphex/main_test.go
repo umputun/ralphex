@@ -2536,6 +2536,23 @@ func TestHandleEarlyFlags(t *testing.T) {
 		assert.DirExists(t, filepath.Join(tmpDir, ".ralphex"))
 	})
 
+	t.Run("init_ignores_custom_vcs_warning", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		t.Chdir(tmpDir)
+		root, err := filepath.EvalSymlinks(tmpDir)
+		require.NoError(t, err)
+
+		fakeVCS := filepath.Join(t.TempDir(), "fake-vcs.sh")
+		writeExecutable(t, fakeVCS, "#!/bin/sh\necho 'warning: slow disk' >&2\necho "+root+"\n")
+		cfgDir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(cfgDir, "config"), []byte("vcs_command = "+fakeVCS), 0o600))
+
+		done, err := handleEarlyFlags(opts{Init: true, ConfigDir: cfgDir})
+		require.NoError(t, err)
+		assert.True(t, done)
+		assert.DirExists(t, filepath.Join(tmpDir, ".ralphex"))
+	})
+
 	t.Run("init_fails_with_custom_vcs_in_arbitrary_dir", func(t *testing.T) {
 		// custom VCS backend configured but command fails — must reject
 		tmpDir := t.TempDir()
@@ -2546,7 +2563,7 @@ func TestHandleEarlyFlags(t *testing.T) {
 
 		// create a fake VCS script that exits with error (not a repo)
 		fakeVCS := filepath.Join(t.TempDir(), "fake-vcs.sh")
-		writeExecutable(t, fakeVCS, "#!/bin/sh\nexit 1\n")
+		writeExecutable(t, fakeVCS, "#!/bin/sh\necho 'not a repo' >&2\nexit 1\n")
 
 		cfgDir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(cfgDir, "config"),
@@ -2556,6 +2573,7 @@ func TestHandleEarlyFlags(t *testing.T) {
 		assert.True(t, done)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "must run from repository root")
+		assert.Contains(t, err.Error(), "not a repo")
 	})
 
 	t.Run("init_fails_with_custom_vcs_empty_root", func(t *testing.T) {
