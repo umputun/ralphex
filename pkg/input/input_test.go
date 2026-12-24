@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -230,6 +231,75 @@ func TestTerminalCollector_AskQuestion_sentinelCollision(t *testing.T) {
 	})
 }
 
+func TestTerminalCollector_AskQuestion_invalidInputRetries(t *testing.T) {
+	tests := []struct {
+		name  string
+		lines []string
+		want  string
+	}{
+		{name: "not a number", lines: []string{"abc", "2"}, want: "B"},
+		{name: "empty line", lines: []string{"", "1"}, want: "A"},
+		{name: "out of range", lines: []string{"0", "9", "-1", "2"}, want: "B"},
+		{name: "empty custom answer", lines: []string{"3", "", "3", "my answer"}, want: "my answer"},
+		{name: "whitespace-only custom answer then an option", lines: []string{"3", "  ", "1"}, want: "A"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout bytes.Buffer
+			// a single string, so input buffered by the first read must survive the retries
+			stdin := strings.NewReader(strings.Join(tc.lines, "\n") + "\n")
+			c := &TerminalCollector{stdin: stdin, stdout: &stdout, noFzf: true}
+
+			got, err := c.AskQuestion(context.Background(), "Pick one", []string{"A", "B"})
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+			assert.Contains(t, stdout.String(), "please try again")
+		})
+	}
+
+	t.Run("empty custom answer with fzf", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("the fzf stub is a shell script")
+		}
+		binDir := t.TempDir()
+		stub := "#!/bin/sh\necho '" + otherOption + "'\n"
+		require.NoError(t, os.WriteFile(filepath.Join(binDir, "fzf"), []byte(stub), 0o700)) //nolint:gosec // stub must be executable
+		t.Setenv("PATH", binDir)
+
+		var stdout bytes.Buffer
+		c := &TerminalCollector{stdin: strings.NewReader("\nmy answer\n"), stdout: &stdout}
+
+		got, err := c.AskQuestion(context.Background(), "Pick one", []string{"A", "B"})
+
+		require.NoError(t, err)
+		assert.Equal(t, "my answer", got)
+		assert.Contains(t, stdout.String(), "please try again")
+	})
+
+	t.Run("EOF after invalid input returns error", func(t *testing.T) {
+		var stdout bytes.Buffer
+		c := &TerminalCollector{stdin: strings.NewReader("abc\n"), stdout: &stdout, noFzf: true}
+
+		_, err := c.AskQuestion(context.Background(), "Pick one", []string{"A", "B"})
+
+		require.ErrorIs(t, err, io.EOF)
+	})
+
+	t.Run("context canceled after invalid input returns error", func(t *testing.T) {
+		var stdout bytes.Buffer
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		reader := &sequentialLineReader{lines: []string{"abc", "1"}, afterRead: func(int) { cancel() }}
+		c := &TerminalCollector{stdin: reader, stdout: &stdout, noFzf: true}
+
+		_, err := c.AskQuestion(ctx, "Pick one", []string{"A", "B"})
+
+		require.ErrorIs(t, err, context.Canceled)
+	})
+}
+
 func TestTerminalCollector_AskQuestion_emptyOptions(t *testing.T) {
 	c := NewTerminalCollector(false)
 
@@ -397,26 +467,30 @@ func TestTerminalCollector_AskDraftReview(t *testing.T) {
 		assert.Empty(t, feedback)
 	})
 
-	t.Run("revise with empty feedback returns error", func(t *testing.T) {
+	t.Run("revise with empty feedback returns to menu", func(t *testing.T) {
 		var stdout bytes.Buffer
-		reader := &sequentialLineReader{lines: []string{"2", ""}}
+		reader := &sequentialLineReader{lines: []string{"2", "", "2", "add more tests"}}
 		c := &TerminalCollector{stdin: reader, stdout: &stdout, noColor: true}
 
-		_, _, err := c.AskDraftReview(context.Background(), "Review the plan", planContent)
+		action, feedback, err := c.AskDraftReview(context.Background(), "Review the plan", planContent)
 
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "feedback cannot be empty")
+		require.NoError(t, err)
+		assert.Equal(t, ActionRevise, action)
+		assert.Equal(t, "add more tests", feedback)
+		assert.Contains(t, stdout.String(), "feedback cannot be empty")
 	})
 
-	t.Run("revise with whitespace-only feedback returns error", func(t *testing.T) {
+	t.Run("revise with whitespace-only feedback returns to menu", func(t *testing.T) {
 		var stdout bytes.Buffer
-		reader := &sequentialLineReader{lines: []string{"2", "   "}}
+		reader := &sequentialLineReader{lines: []string{"2", "   ", "1"}}
 		c := &TerminalCollector{stdin: reader, stdout: &stdout, noColor: true}
 
-		_, _, err := c.AskDraftReview(context.Background(), "Review the plan", planContent)
+		action, feedback, err := c.AskDraftReview(context.Background(), "Review the plan", planContent)
 
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "feedback cannot be empty")
+		require.NoError(t, err)
+		assert.Equal(t, ActionAccept, action)
+		assert.Empty(t, feedback)
+		assert.Contains(t, stdout.String(), "feedback cannot be empty")
 	})
 
 	t.Run("invalid selection retries then accepts", func(t *testing.T) {
