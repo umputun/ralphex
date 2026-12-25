@@ -959,6 +959,8 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		require.NoError(t, os.MkdirAll(completedDir, 0o750))
 		completedPath := filepath.Join(completedDir, "already-moved.md")
 		require.NoError(t, os.WriteFile(completedPath, []byte("# Plan"), 0o600))
+		runGit(t, dir, "add", "docs")
+		runGit(t, dir, "commit", "-m", "archive plan")
 
 		// source file does not exist
 		planFile := filepath.Join(plansDir, "already-moved.md")
@@ -973,6 +975,35 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		// should have logged skip message
 		require.Len(t, log.logs, 1)
 		assert.Contains(t, log.logs[0], "already in completed")
+	})
+
+	t.Run("does not report an archive as committed when git cannot tell", func(t *testing.T) {
+		svc, dir, planFile := repoIgnoringTrackedPlan(t, "feature.md")
+		require.NoError(t, os.MkdirAll(filepath.Join(filepath.Dir(planFile), "completed"), 0o750))
+		runGit(t, dir, "mv", "docs/plans/feature.md", "docs/plans/completed/feature.md")
+		runGit(t, dir, "commit", "-m", "archive plan")
+		_, movedOnly, err := svc.MovePlanToCompleted(planFile)
+		require.NoError(t, err)
+		require.False(t, movedOnly)
+
+		log := &mockLogger{}
+		svc.repo, svc.log = failingStatusBackend{svc.repo}, log
+		_, movedOnly, err = svc.MovePlanToCompleted(planFile)
+		require.NoError(t, err)
+		assert.True(t, movedOnly)
+		assert.Contains(t, strings.Join(log.logs, ""), "status failed")
+	})
+
+	t.Run("does not report an archive outside the repository as committed", func(t *testing.T) {
+		svc, err := NewService(setupExternalTestRepo(t), noopServiceLogger())
+		require.NoError(t, err)
+		outside := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(outside, "completed"), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(outside, "completed", "feature.md"), []byte("# Plan"), 0o600))
+
+		_, movedOnly, err := svc.MovePlanToCompleted(filepath.Join(outside, "feature.md"))
+		require.NoError(t, err)
+		assert.True(t, movedOnly)
 	})
 
 	t.Run("returns nil if renamed to compact date in completed", func(t *testing.T) {
@@ -1215,6 +1246,126 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		assert.Equal(t, "# Plan (active)", string(activeContent))
 
 		assert.Equal(t, statusBefore, runGit(t, dir, "status", "--porcelain"), "no dangling source deletion")
+	})
+}
+
+func TestService_MovePlanToCompleted_archivedByRun(t *testing.T) {
+	runSteps := func(t *testing.T, dir string, steps [][]string) {
+		t.Helper()
+		for _, step := range steps {
+			switch step[0] {
+			case "git":
+				runGit(t, dir, step[1:]...)
+			case "mv":
+				require.NoError(t, os.Rename(filepath.Join(dir, step[1]), filepath.Join(dir, step[2])))
+			case "write":
+				require.NoError(t, os.WriteFile(filepath.Join(dir, step[1]), []byte(step[2]), 0o600))
+			}
+		}
+	}
+
+	t.Run("tells whether the run committed its own archive", func(t *testing.T) {
+		const dashed, compact = "docs/plans/2026-05-12-foo.md", "docs/plans/20260512-foo.md"
+		const archivedDashed, archivedCompact = "docs/plans/completed/2026-05-12-foo.md", "docs/plans/completed/20260512-foo.md"
+		commit := []string{"git", "commit", "-am", "archive"}
+		tests := []struct {
+			name      string
+			earlier   bool
+			steps     [][]string
+			movedOnly bool
+		}{
+			{name: "committed", steps: [][]string{{"git", "mv", dashed, archivedDashed}, commit}},
+			{name: "renamed and committed", steps: [][]string{{"git", "mv", dashed, archivedCompact}, commit}},
+			{name: "moved by mv", steps: [][]string{{"mv", dashed, archivedDashed}}, movedOnly: true},
+			{name: "moved by git mv", steps: [][]string{{"git", "mv", dashed, archivedDashed}}, movedOnly: true},
+			{name: "only the deletion committed", steps: [][]string{{"mv", dashed, archivedDashed}, commit}, movedOnly: true},
+			{name: "only the copy committed", movedOnly: true, steps: [][]string{{"mv", dashed, archivedDashed},
+				{"git", "add", archivedDashed}, {"git", "commit", "-m", "archive"}}},
+			{name: "edited after the commit", movedOnly: true,
+				steps: [][]string{{"git", "mv", dashed, archivedDashed}, commit, {"write", archivedDashed, "- [x] step"}}},
+			{name: "completed ignored", movedOnly: true, steps: [][]string{{"write", ".gitignore", "completed/\n"},
+				{"git", "add", ".gitignore"}, {"mv", dashed, archivedDashed}, commit}},
+			{name: "only the deletion committed, next to an earlier plan", earlier: true, movedOnly: true,
+				steps: [][]string{{"mv", dashed, archivedCompact}, commit}},
+			{name: "under a name of its own, next to an earlier plan", earlier: true, movedOnly: true,
+				steps: [][]string{{"mv", dashed, "docs/plans/completed/foo-2.md"}, commit}},
+			{name: "renamed and committed, then only the copy committed", movedOnly: true,
+				steps: [][]string{{"git", "mv", dashed, compact}, commit, {"mv", compact, archivedCompact},
+					{"git", "add", archivedCompact}, {"git", "commit", "-m", "archive"}}},
+			{name: "committed next to an earlier plan", earlier: true,
+				steps: [][]string{{"git", "mv", dashed, archivedCompact}, commit}},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				dir := setupExternalTestRepo(t)
+				svc, err := NewService(dir, noopServiceLogger())
+				require.NoError(t, err)
+				require.NoError(t, os.MkdirAll(filepath.Join(dir, "docs", "plans", "completed"), 0o750))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, dashed), []byte("# Plan"), 0o600))
+				if tc.earlier {
+					require.NoError(t, os.WriteFile(filepath.Join(dir, archivedDashed), []byte("# Earlier"), 0o600))
+				}
+				runGit(t, dir, "add", "docs")
+				runGit(t, dir, "commit", "-m", "add plan")
+				runSteps(t, dir, tc.steps)
+
+				_, movedOnly, err := svc.MovePlanToCompleted(filepath.Join(dir, dashed))
+				require.NoError(t, err)
+				assert.Equal(t, tc.movedOnly, movedOnly)
+			})
+		}
+	})
+
+	t.Run("finds an uncommitted archive that git has under another path", func(t *testing.T) {
+		const feature, archived = "docs/plans/feature.md", "docs/plans/completed/feature.md"
+		commit := []string{"git", "commit", "-am", "archive"}
+		tests := []struct {
+			name      string
+			link      bool
+			earlier   string
+			entered   string
+			steps     [][]string
+			movedOnly bool
+		}{
+			{name: "completed is a link, only the deletion committed", link: true, earlier: "docs/done/old.md", entered: feature,
+				steps: [][]string{{"mv", feature, archived}, commit}, movedOnly: true},
+			{name: "completed is a link, committed", link: true, earlier: "docs/done/old.md", entered: feature,
+				steps: [][]string{{"git", "mv", feature, "docs/done/feature.md"}, commit}},
+			{name: "completed in another case, only the deletion committed", earlier: "docs/plans/Completed/old.md", entered: feature,
+				steps: [][]string{{"mv", feature, archived}, commit}, movedOnly: true},
+			{name: "completed in another case, committed", earlier: "docs/plans/Completed/old.md", entered: feature,
+				steps: [][]string{{"mv", feature, archived}, {"git", "add", "docs"}, commit}},
+			{name: "plan entered in another case, edited after the commit", earlier: "docs/plans/completed/old.md",
+				entered: "Docs/plans/feature.md", movedOnly: true,
+				steps: [][]string{{"git", "mv", feature, archived}, commit, {"write", archived, "- [x] step"}}},
+			{name: "plan entered in another case, committed", earlier: "docs/plans/completed/old.md",
+				entered: "Docs/plans/feature.md", steps: [][]string{{"git", "mv", feature, archived}, commit}},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				dir := setupExternalTestRepo(t)
+				svc, err := NewService(dir, noopServiceLogger())
+				require.NoError(t, err)
+				for _, file := range []string{feature, tc.earlier} {
+					require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(dir, file)), 0o750))
+					require.NoError(t, os.WriteFile(filepath.Join(dir, file), []byte("# Plan"), 0o600))
+				}
+				if tc.link {
+					if err = os.Symlink("../done", filepath.Join(dir, "docs", "plans", "completed")); err != nil {
+						t.Skipf("symlinks not available: %v", err)
+					}
+				} else if _, err = os.Stat(filepath.Join(dir, "DOCS")); err != nil {
+					t.Skip("filesystem is case-sensitive")
+				}
+				runGit(t, dir, "add", "docs")
+				runGit(t, dir, "commit", "-m", "add plan")
+				runSteps(t, dir, tc.steps)
+
+				_, movedOnly, err := svc.MovePlanToCompleted(filepath.Join(dir, tc.entered))
+				require.NoError(t, err)
+				assert.Equal(t, tc.movedOnly, movedOnly)
+			})
+		}
 	})
 }
 
