@@ -37,7 +37,6 @@ type backend interface {
 	isIgnored(path string) (bool, error)
 	fileAt(rev, rel string) (content string, found bool, err error)
 	lastCommitWith(rev, text string, paths ...string) (string, error)
-	touchedInCommits(rev, object string, paths ...string) (bool, error)
 	hasChangesOtherThan(path string) ([]string, error)
 	operationInProgress() (string, error)
 	hasChangesIn(paths ...string) (bool, error)
@@ -261,6 +260,7 @@ func (s *Service) preparePlanBranch(planFile string, worktreeMode bool, defaultB
 // If already on a feature branch (not the default branch), returns nil immediately.
 // If on the default branch, extracts branch name from plan file and creates/switches to it.
 // If plan file has uncommitted changes and is the only dirty file, auto-commits it.
+// An existing branch that has the plan only in completed/ is an error, and it stays checked out.
 // defaultBranch is the resolved default branch name (e.g. "main", "develop").
 // branchOverride, when non-empty, is used directly instead of deriving the name from planFile.
 func (s *Service) CreateBranchForPlan(planFile, defaultBranch, branchOverride string) error {
@@ -278,6 +278,9 @@ func (s *Service) CreateBranchForPlan(planFile, defaultBranch, branchOverride st
 		s.log.Printf("switching to existing branch: %s\n", branchName)
 		if err := s.repo.checkoutBranch(branchName); err != nil {
 			return fmt.Errorf("checkout branch %s: %w", branchName, err)
+		}
+		if err := s.checkArchivedPlan(planFile, branchName); err != nil {
+			return err
 		}
 	} else {
 		s.log.Printf("creating branch: %s\n", branchName)
@@ -311,8 +314,8 @@ func (s *Service) CreateBranchForPlan(planFile, defaultBranch, branchOverride st
 // ordinary uncommitted files in the source checkout are logged but do not block creation. an
 // uncommitted selected plan is copied into the worktree and committed on the feature branch, unless
 // that branch already has it and the plan was not edited since: its copy then holds the finished tasks.
-// a plan that the worktree would not contain is an error when it is ignored and was never committed, or when an
-// existing branch has its name only in completed/, see checkArchivedPlan.
+// an ignored plan that was never committed is an error: the worktree would not contain it. so is a plan that the
+// worktree has only in completed/, see checkArchivedPlan.
 func (s *Service) CreateWorktreeForPlan(planFile, defaultBranch, branchOverride string) (string, bool, error) {
 	planFile = s.resolveFilesystemCase(planFile)
 
@@ -357,11 +360,6 @@ func (s *Service) CreateWorktreeForPlan(planFile, defaultBranch, branchOverride 
 			planHasChanges = false
 		}
 	}
-	if !planHasChanges {
-		if archivedErr := s.checkArchivedPlan(planFile, branchName); archivedErr != nil {
-			return "", false, archivedErr
-		}
-	}
 
 	// create worktree with branch
 	if s.repo.branchExists(branchName) {
@@ -383,6 +381,15 @@ func (s *Service) CreateWorktreeForPlan(planFile, defaultBranch, branchOverride 
 			_ = s.repo.removeWorktree(wtPath)
 			return "", false, fmt.Errorf("copy plan to worktree: %w", cpErr)
 		}
+	}
+
+	rel, planErr := s.relativeInRepo(planFile)
+	if planErr == nil {
+		planErr = s.checkArchivedPlan(filepath.Join(wtPath, rel), branchName)
+	}
+	if planErr != nil {
+		_ = s.repo.removeWorktree(wtPath)
+		return "", false, planErr
 	}
 
 	return wtPath, planHasChanges, nil
@@ -439,41 +446,19 @@ func (s *Service) branchKeepsPlan(planFile, branch string) (bool, error) {
 	return sameAsSource(before), nil
 }
 
-// checkArchivedPlan returns an error when an existing branch has the name of the committed planFile only in completed/:
-// the run would report that archived plan as done. It is allowed when a commit of the branch that is not in HEAD added,
-// changed or removed the text that HEAD has, as then this branch already had the same plan.
+// checkArchivedPlan returns an error when the checked out branch has the plan the run will read at planFile only in
+// completed/: no task of it would start, and a different plan committed under the same name would be reported as done.
 func (s *Service) checkArchivedPlan(planFile, branch string) error {
-	if !s.repo.branchExists(branch) {
-		return nil
-	}
-	rel, err := s.relativeInRepo(planFile)
-	if err != nil {
-		return err
-	}
-	// git has the names that are on disk, and on macOS the caller may hold a directory in another case
-	onDisk := s.repo.root()
-	for part := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
-		onDisk = s.resolveFilesystemCase(filepath.Join(onDisk, part))
-	}
-	if rel, err = filepath.Rel(s.repo.root(), onDisk); err != nil {
-		return fmt.Errorf("relative path: %w", err)
-	}
-
-	ref := "refs/heads/" + branch
-	if _, live, liveErr := s.planAt(ref, rel); liveErr != nil || live {
-		return liveErr
-	}
-	_, archived, err := s.planAt(ref, filepath.Join(filepath.Dir(rel), "completed", filepath.Base(rel)))
-	if err != nil || !archived {
-		return err
-	}
-	same, err := s.repo.touchedInCommits(ref, "HEAD:"+filepath.ToSlash(rel), s.planNames(rel)...)
-	if err != nil {
-		return fmt.Errorf("compare plan with branch %q: %w", branch, err)
-	}
-	if !same {
-		return fmt.Errorf("branch %q already exists and has only an archived plan of this name, so %s would not run; "+
-			"pass a new branch name with --branch", branch, planFile)
+	for _, path := range plan.CandidatePaths(planFile) {
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			continue
+		}
+		if filepath.Dir(path) == filepath.Dir(planFile) {
+			return nil
+		}
+		return fmt.Errorf("branch %q has this plan only in completed/, so no task of it would run; "+
+			"for a new plan, go back to the default branch and pass a new branch name with --branch; "+
+			"to repeat the reviews of a finished one, run ralphex --review on %q", branch, branch)
 	}
 	return nil
 }

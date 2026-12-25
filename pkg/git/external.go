@@ -331,21 +331,6 @@ func (e *externalBackend) lastCommitWith(rev, text string, paths ...string) (str
 	return "", nil
 }
 
-// touchedInCommits reports whether a commit of rev that HEAD does not have added object at one of paths, or changed or
-// removed it there.
-func (e *externalBackend) touchedInCommits(rev, object string, paths ...string) (bool, error) {
-	args := make([]string, 0, 6+len(paths))
-	args = append(args, "log", "--format=%H", "--find-object="+object, rev, "^HEAD", "--")
-	for _, path := range paths {
-		args = append(args, ":(literal)"+path)
-	}
-	out, err := e.run(args...)
-	if err != nil {
-		return false, fmt.Errorf("find %s in %s: %w", object, rev, err)
-	}
-	return out != "", nil
-}
-
 // operationMarkers maps git state paths to the unfinished operations they signal.
 var operationMarkers = []struct{ path, operation string }{
 	{"MERGE_HEAD", "merge"},

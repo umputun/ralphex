@@ -2140,13 +2140,15 @@ func TestService_CreateWorktreeForPlan_existingBranch(t *testing.T) {
 	})
 }
 
-func TestService_CreateWorktreeForPlan_committedPlan(t *testing.T) {
+func TestService_archivedPlanOnBranch(t *testing.T) {
 	const (
 		file     = "docs/plans/f.md"
 		archived = "docs/plans/completed/f.md"
+		dashed   = "docs/plans/2026-05-12-f.md"
+		compact  = "docs/plans/20260512-f.md"
 		oldPlan  = "# Old\n\n### Task 1: a\n- [ ] a\n"
 		newPlan  = "# New\n\n### Task 1: b\n- [ ] b\n"
-		refused  = "branch \"feature\" already exists and has only an archived plan of this name"
+		refused  = "branch \"feature\" has this plan only in completed/"
 	)
 	commit := func(t *testing.T, dir, name, content string) {
 		t.Helper()
@@ -2156,145 +2158,119 @@ func TestService_CreateWorktreeForPlan_committedPlan(t *testing.T) {
 		runGit(t, dir, "add", "-A")
 		runGit(t, dir, "commit", "-m", "write "+name)
 	}
-	move := func(t *testing.T, dir, from, to string) {
+	finished := func(t *testing.T, dir, content string) {
 		t.Helper()
-		require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.Dir(filepath.FromSlash(to))), 0o750))
-		runGit(t, dir, "mv", from, to)
-		runGit(t, dir, "commit", "-m", "move "+from)
-	}
-	// finished commits the plan on master, and a branch where a run ticked and archived it
-	finished := func(t *testing.T, dir, name, content string) {
-		t.Helper()
-		commit(t, dir, name, content)
+		commit(t, dir, file, content)
 		runGit(t, dir, "checkout", "-b", "feature")
-		commit(t, dir, name, strings.ReplaceAll(content, "[ ]", "[x]"))
-		move(t, dir, name, "docs/plans/completed/"+filepath.Base(name))
+		commit(t, dir, file, strings.ReplaceAll(content, "[ ]", "[x]"))
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "docs", "plans", "completed"), 0o750))
+		runGit(t, dir, "mv", file, archived)
+		runGit(t, dir, "commit", "-m", "archive")
+		runGit(t, dir, "checkout", "master")
+	}
+	onFeature := func(t *testing.T, dir string, names ...string) {
+		t.Helper()
+		runGit(t, dir, "checkout", "-b", "feature")
+		for _, name := range names {
+			commit(t, dir, name, oldPlan)
+		}
 		runGit(t, dir, "checkout", "master")
 	}
 
 	tests := []struct {
 		name, file string
-		wantErr    string
+		refused    bool
 		setup      func(t *testing.T, dir string)
 	}{
-		{name: "older plan archived on the branch", wantErr: refused, setup: func(t *testing.T, dir string) {
-			runGit(t, dir, "checkout", "-b", "feature")
-			commit(t, dir, file, oldPlan)
-			move(t, dir, file, archived)
-			runGit(t, dir, "checkout", "master")
+		{name: "older plan archived", file: file, refused: true, setup: func(t *testing.T, dir string) {
+			onFeature(t, dir, archived)
 			commit(t, dir, file, newPlan)
 		}},
-		{name: "older plan from master archived on the branch", wantErr: refused, setup: func(t *testing.T, dir string) {
-			finished(t, dir, file, oldPlan)
+		{name: "same plan archived", file: file, refused: true, setup: func(t *testing.T, dir string) {
+			finished(t, dir, newPlan)
+		}},
+		{name: "same plan committed again after a squash merge", file: file, refused: true, setup: func(t *testing.T, dir string) {
+			finished(t, dir, newPlan)
 			runGit(t, dir, "merge", "--squash", "feature")
 			runGit(t, dir, "commit", "-m", "squashed")
 			commit(t, dir, file, newPlan)
 		}},
-		{name: "same text again after the branch was merged", wantErr: refused, setup: func(t *testing.T, dir string) {
-			finished(t, dir, file, newPlan)
-			runGit(t, dir, "merge", "feature")
-			commit(t, dir, file, newPlan)
+		{name: "archived under the other date form", file: dashed, refused: true, setup: func(t *testing.T, dir string) {
+			onFeature(t, dir, "docs/plans/completed/20260512-f.md")
+			commit(t, dir, dashed, newPlan)
 		}},
-		{name: "older plan archived under the other date form", file: "docs/plans/2026-05-12-f.md", wantErr: refused,
-			setup: func(t *testing.T, dir string) {
-				runGit(t, dir, "checkout", "-b", "feature")
-				commit(t, dir, "docs/plans/completed/20260512-f.md", oldPlan)
-				runGit(t, dir, "checkout", "master")
-				commit(t, dir, "docs/plans/2026-05-12-f.md", newPlan)
-			}},
-		{name: "same text only in a neighbor that the name matches", file: "docs/plans/f[1].md", wantErr: refused,
-			setup: func(t *testing.T, dir string) {
-				finished(t, dir, "docs/plans/f1.md", newPlan)
-				runGit(t, dir, "checkout", "feature")
-				commit(t, dir, "docs/plans/completed/f[1].md", oldPlan)
-				runGit(t, dir, "checkout", "master")
-				commit(t, dir, "docs/plans/f[1].md", newPlan)
-			}},
-		{name: "same plan live on the branch", setup: func(t *testing.T, dir string) {
+		{name: "live", file: file, setup: func(t *testing.T, dir string) {
 			commit(t, dir, file, newPlan)
 			runGit(t, dir, "branch", "feature")
 		}},
-		{name: "same plan live on the branch, next to an older archived one", setup: func(t *testing.T, dir string) {
+		{name: "live next to an archived one", file: file, setup: func(t *testing.T, dir string) {
 			commit(t, dir, archived, oldPlan)
 			commit(t, dir, file, newPlan)
 			runGit(t, dir, "branch", "feature")
 		}},
-		{name: "plan live under the other date form, next to an older archived one", file: "docs/plans/2026-05-12-f.md",
-			setup: func(t *testing.T, dir string) {
-				runGit(t, dir, "checkout", "-b", "feature")
-				commit(t, dir, "docs/plans/completed/2026-05-12-f.md", oldPlan)
-				commit(t, dir, "docs/plans/20260512-f.md", oldPlan)
-				runGit(t, dir, "checkout", "master")
-				commit(t, dir, "docs/plans/2026-05-12-f.md", newPlan)
-			}},
-		{name: "same plan archived on the branch", setup: func(t *testing.T, dir string) {
-			finished(t, dir, file, newPlan)
+		{name: "live under the other date form next to an archived one", file: dashed, setup: func(t *testing.T, dir string) {
+			onFeature(t, dir, "docs/plans/completed/2026-05-12-f.md", compact)
+			commit(t, dir, dashed, newPlan)
 		}},
-		{name: "same plan archived, then renamed on master", file: "docs/plans/20260512-f.md",
-			setup: func(t *testing.T, dir string) {
-				finished(t, dir, "docs/plans/2026-05-12-f.md", newPlan)
-				move(t, dir, "docs/plans/2026-05-12-f.md", "docs/plans/20260512-f.md")
-			}},
-		{name: "same plan committed on master after its run", setup: func(t *testing.T, dir string) {
-			runGit(t, dir, "checkout", "-b", "feature")
-			commit(t, dir, file, newPlan)
-			move(t, dir, file, archived)
-			runGit(t, dir, "checkout", "master")
+		{name: "new branch next to an archived plan", file: file, setup: func(t *testing.T, dir string) {
+			commit(t, dir, archived, oldPlan)
 			commit(t, dir, file, newPlan)
 		}},
-		{name: "same plan archived, then merged into a branch without it", setup: func(t *testing.T, dir string) {
-			runGit(t, dir, "checkout", "-b", "other")
-			commit(t, dir, "other.txt", "other")
-			runGit(t, dir, "checkout", "master")
-			finished(t, dir, file, newPlan)
-			runGit(t, dir, "checkout", "other")
-			runGit(t, dir, "merge", "-m", "merge", "feature")
-			runGit(t, dir, "branch", "-f", "feature")
-			runGit(t, dir, "checkout", "master")
+		{name: "uncommitted plan next to an archived one", file: file, setup: func(t *testing.T, dir string) {
+			onFeature(t, dir, archived)
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, "docs", "plans"), 0o750))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, filepath.FromSlash(file)), []byte(newPlan), 0o600))
 		}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := setupExternalTestRepo(t)
-			tc.setup(t, dir)
-			if tc.file == "" {
-				tc.file = file
-			}
-			svc, err := NewService(dir, noopServiceLogger())
-			require.NoError(t, err)
+			t.Run("worktree", func(t *testing.T) {
+				dir := setupExternalTestRepo(t)
+				tc.setup(t, dir)
+				svc, err := NewService(dir, noopServiceLogger())
+				require.NoError(t, err)
+				wtPath, _, err := svc.CreateWorktreeForPlan(filepath.Join(dir, filepath.FromSlash(tc.file)), "master", "feature")
+				if tc.refused {
+					require.ErrorContains(t, err, refused)
+					assert.NoDirExists(t, filepath.Join(dir, ".ralphex", "worktrees", "feature"))
+					assert.NotContains(t, runGit(t, dir, "worktree", "list"), "[feature]")
+					return
+				}
+				require.NoError(t, err)
+				assert.DirExists(t, wtPath)
+			})
 
-			wtPath, needsCommit, err := svc.CreateWorktreeForPlan(filepath.Join(dir, filepath.FromSlash(tc.file)), "master", "feature")
-			if tc.wantErr != "" {
-				require.ErrorContains(t, err, tc.wantErr)
-				require.ErrorContains(t, err, "--branch")
-				assert.NoDirExists(t, filepath.Join(dir, ".ralphex", "worktrees", "feature"))
-				return
-			}
-			require.NoError(t, err)
-			assert.False(t, needsCommit)
-			assert.DirExists(t, wtPath)
+			t.Run("in place", func(t *testing.T) {
+				dir := setupExternalTestRepo(t)
+				tc.setup(t, dir)
+				svc, err := NewService(dir, noopServiceLogger())
+				require.NoError(t, err)
+				err = svc.CreateBranchForPlan(filepath.Join(dir, filepath.FromSlash(tc.file)), "master", "feature")
+				if tc.refused {
+					require.ErrorContains(t, err, refused)
+					return
+				}
+				require.NoError(t, err)
+				assert.Equal(t, "feature\n", runGit(t, dir, "branch", "--show-current"))
+			})
 		})
 	}
 
-	t.Run("directory typed in another case", func(t *testing.T) {
+	t.Run("worktree, edited plan with its directory typed in another case", func(t *testing.T) {
 		dir := setupExternalTestRepo(t)
-		finished(t, dir, file, newPlan)
+		finished(t, dir, newPlan)
 		typed := filepath.Join(dir, "Docs", "Plans", "f.md")
 		if _, err := os.Stat(typed); err != nil {
 			t.Skip("needs a case-insensitive filesystem")
 		}
+		require.NoError(t, os.WriteFile(typed, []byte(newPlan+"- [ ] added\n"), 0o600))
 		svc, err := NewService(dir, noopServiceLogger())
 		require.NoError(t, err)
-		wtPath, _, err := svc.CreateWorktreeForPlan(typed, "master", "feature")
-		require.NoError(t, err)
-		require.NoError(t, svc.RemoveWorktree(wtPath))
-
-		commit(t, dir, file, oldPlan)
 		_, _, err = svc.CreateWorktreeForPlan(typed, "master", "feature")
 		require.ErrorContains(t, err, refused)
 	})
 
-	t.Run("link to a plan that git does not have", func(t *testing.T) {
+	t.Run("worktree, link to a plan that git does not have", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("needs a symlink")
 		}
@@ -2311,29 +2287,7 @@ func TestService_CreateWorktreeForPlan_committedPlan(t *testing.T) {
 		svc, err := NewService(dir, noopServiceLogger())
 		require.NoError(t, err)
 		_, _, err = svc.CreateWorktreeForPlan(planFile, "master", "feature")
-		require.ErrorContains(t, err, "HEAD:specs/f.md")
-		assert.NoDirExists(t, filepath.Join(dir, ".ralphex", "worktrees", "feature"))
-	})
-
-	t.Run("failed check stops before the worktree", func(t *testing.T) {
-		if runtime.GOOS == "windows" {
-			t.Skip("needs a shell script in place of git")
-		}
-		for _, call := range []string{"ls-tree * docs/plans/f.md", "ls-tree * docs/plans/completed/f.md", "log *"} {
-			t.Run(call, func(t *testing.T) {
-				dir := setupExternalTestRepo(t)
-				finished(t, dir, file, newPlan)
-				vcs := filepath.Join(t.TempDir(), "git.sh")
-				pattern := strings.ReplaceAll(call, " ", "\\ ")
-				script := "#!/bin/sh\ncase \"$*\" in\n" + pattern + ") echo broken >&2; exit 1;;\nesac\nexec git \"$@\"\n"
-				require.NoError(t, os.WriteFile(vcs, []byte(script), 0o700)) //nolint:gosec // the test runs it
-				svc, err := NewService(dir, noopServiceLogger(), vcs)
-				require.NoError(t, err)
-				_, _, err = svc.CreateWorktreeForPlan(filepath.Join(dir, "docs", "plans", "f.md"), "master", "feature")
-				require.ErrorContains(t, err, "broken")
-				assert.NoDirExists(t, filepath.Join(dir, ".ralphex", "worktrees", "feature"))
-			})
-		}
+		require.ErrorContains(t, err, refused)
 	})
 }
 
