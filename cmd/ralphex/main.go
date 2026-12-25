@@ -549,7 +549,7 @@ func displayStats(req executePlanRequest, baseLog *progress.Logger, runnerLog pr
 	displayMeta(req.Colors, 2, planPath, planNote, branch, baseLog.Path())
 	wtKept := req.WtPreserve != nil && req.WtPreserve.Load()
 	if planMoveErr == nil {
-		// git status shows nothing for this copy, and git worktree remove deletes it without a warning
+		// git status may show nothing for this copy, and git worktree remove then deletes it without a warning
 		if wtKept {
 			req.Colors.Warn().Printf("  plan moved without a commit, worktree kept at %s - copy the plan before removing it\n",
 				req.GitSvc.Root())

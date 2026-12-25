@@ -594,7 +594,8 @@ func (s *Service) RemoveWorktree(path string) error {
 // Uses git mv if the file is tracked, falls back to os.Rename for untracked files.
 // A plan git has no change for is moved without a commit, and movedOnly is true: it is outside the
 // repository, or git tracks neither copy because it ignores completed/ as well as the plan.
-// If the source file doesn't exist but the destination does, logs a message and returns nil.
+// If the source file doesn't exist but the destination does, logs a message and returns nil. movedOnly is true
+// there when git does not have that move committed.
 // Also returns nil when the source is missing and a basename with the alternate date-prefix
 // convention (YYYY-MM-DD ↔ YYYYMMDD) exists in completed/, treating an LLM-driven
 // date-format rename as already-moved.
@@ -612,7 +613,7 @@ func (s *Service) MovePlanToCompleted(planFile string) (archived string, movedOn
 
 	sourceFile, destPath, done := s.resolvePlanMoveTargets(planFile, completedDir)
 	if done {
-		return destPath, false, nil
+		return destPath, !s.archiveCommitted(planFile, destPath), nil
 	}
 
 	// use git mv
@@ -668,6 +669,24 @@ func (s *Service) MovePlanToCompleted(planFile string) (archived string, movedOn
 
 	s.log.Printf("moved plan to %s\n", destPath)
 	return destPath, false, nil
+}
+
+// archiveCommitted reports whether a plan that the run archived itself is committed. A failed check is a no: the
+// caller then keeps the worktree, which may hold the only copy.
+func (s *Service) archiveCommitted(planFile, archived string) bool {
+	// all of completed/, because archived may be an earlier plan and the one of this run may have another name.
+	// archived itself too: git may have completed/ under another path, a link's target or another letter case, and
+	// then finds only the file
+	changed, err := s.repo.hasChangesIn(append(s.planNames(planFile), archived, filepath.Dir(archived))...)
+	if err != nil {
+		s.log.Printf("warning: failed to check the archived plan: %v\n", err)
+	}
+	if err != nil || changed {
+		return false
+	}
+	// git status does not show an ignored copy. the error is not logged: a plan outside the repository ends here too
+	ignored, err := s.repo.isIgnored(archived)
+	return err == nil && !ignored
 }
 
 // resolvePlanMoveTargets determines the source and destination for MovePlanToCompleted,
