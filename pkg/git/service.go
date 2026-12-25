@@ -241,9 +241,9 @@ func (s *Service) preparePlanBranch(planFile string, worktreeMode bool, defaultB
 				branchName, fileList, currentBranch, planFile)
 		}
 		// ordinary source-checkout changes are not copied into the worktree. an uncommitted
-		// selected plan is handled separately below and copied by CreateWorktreeForPlan.
+		// selected plan is handled separately below and by CreateWorktreeForPlan.
 		s.log.Printf("warning: source checkout has uncommitted files not copied into the worktree\n"+
-			"an uncommitted selected plan is copied separately\n\n"+
+			"an uncommitted selected plan is handled separately\n\n"+
 			"uncommitted files:\n%s\n", fileList)
 	}
 
@@ -418,7 +418,7 @@ func (s *Service) branchKeepsPlan(planFile, branch string) (bool, error) {
 		return false, headErr
 	}
 
-	added, err := s.repo.lastCommitWith(ref, addPlanMessage+branch, planNames(rel)...)
+	added, err := s.repo.lastCommitWith(ref, addPlanMessage+branch, s.planNames(rel)...)
 	if err != nil {
 		return false, fmt.Errorf("last added plan: %w", err)
 	}
@@ -433,7 +433,7 @@ func (s *Service) branchKeepsPlan(planFile, branch string) (bool, error) {
 }
 
 // planNames returns the names git may have for a plan: its own one, and the other date form of it if there is one.
-func planNames(rel string) []string {
+func (s *Service) planNames(rel string) []string {
 	names := []string{filepath.ToSlash(rel)}
 	if alt := plan.AltDateBasename(filepath.Base(rel)); alt != "" {
 		names = append(names, filepath.ToSlash(filepath.Join(filepath.Dir(rel), alt)))
@@ -443,7 +443,7 @@ func planNames(rel string) []string {
 
 // planAt returns the plan in the commit rev points to, under its own name or else the other date form of it.
 func (s *Service) planAt(rev, rel string) (content string, found bool, err error) {
-	for _, name := range planNames(rel) {
+	for _, name := range s.planNames(rel) {
 		content, found, err = s.repo.fileAt(rev, name)
 		if err != nil {
 			return "", false, fmt.Errorf("find plan: %w", err)
