@@ -1691,7 +1691,7 @@ func TestService_CreateWorktreeForPlan(t *testing.T) {
 
 		warning := strings.Join(log.logs, "\n")
 		assert.Contains(t, warning, "uncommitted files not copied into the worktree")
-		assert.Contains(t, warning, "uncommitted selected plan is copied separately")
+		assert.Contains(t, warning, "uncommitted selected plan is handled separately")
 		assert.Contains(t, warning, "other.txt")
 		assert.Contains(t, warning, "README.md")
 
@@ -1932,13 +1932,11 @@ func TestService_CreateWorktreeForPlan_existingBranch(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	}
-	// tick commits the first task as done, as the agent does
 	tick := func(t *testing.T, wtPath, wtPlan string) {
 		t.Helper()
 		write(t, wtPlan, ticked)
 		runGit(t, wtPath, "commit", "-am", "task 1")
 	}
-	// start does what a --worktree run does before its first task, and returns the worktree
 	start := func(t *testing.T, dir, planFile string) string {
 		t.Helper()
 		svc, err := NewService(dir, noopServiceLogger())
@@ -1955,8 +1953,8 @@ func TestService_CreateWorktreeForPlan_existingBranch(t *testing.T) {
 
 	tests := []struct {
 		name, file, want string
-		second           string // plan path given to the second run, file when empty
-		wantFile         string // where the plan ends up, file when empty
+		second           string
+		wantFile         string
 		firstRun         func(t *testing.T, wtPath, wtPlan string)
 		between          func(t *testing.T, planFile string)
 	}{
