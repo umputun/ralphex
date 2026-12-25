@@ -290,6 +290,47 @@ func (e *externalBackend) isIgnored(path string) (bool, error) {
 	return false, fmt.Errorf("check ignored file: %w: %s", err, strings.TrimSpace(stderr.String()))
 }
 
+// fileAt returns the content of a file in the commit rev points to, and whether the commit has it.
+func (e *externalBackend) fileAt(rev, rel string) (content string, found bool, err error) {
+	entry, err := e.run("ls-tree", rev, "--", rel)
+	if err != nil {
+		return "", false, fmt.Errorf("look for %s in %s: %w", rel, rev, err)
+	}
+	if entry == "" {
+		return "", false, nil
+	}
+	content, err = e.run("cat-file", "blob", rev+":"+rel)
+	if err != nil {
+		return "", false, fmt.Errorf("read %s in %s: %w", rel, rev, err)
+	}
+	return content, true, nil
+}
+
+// lastCommitWith returns the newest commit of rev that HEAD does not have, that changed one of paths and has text
+// in its subject, or an empty string when there is none. text has to end the subject or be followed by a space
+// there: a commit hook may add something, but "add plan: auth-tokens" is not "add plan: auth".
+func (e *externalBackend) lastCommitWith(rev, text string, paths ...string) (string, error) {
+	args := make([]string, 0, 6+len(paths))
+	// without ^HEAD, a clone made with --filter=tree:0 fetches the trees of its whole history here. without
+	// --full-history, git skips one side of a merge when both sides have the same text.
+	args = append(args, "rev-list", "--full-history", "--format=%H %s", rev, "^HEAD", "--")
+	for _, path := range paths {
+		args = append(args, ":(literal)"+path)
+	}
+	out, err := e.run(args...)
+	if err != nil {
+		return "", fmt.Errorf("find commit in %s: %w", rev, err)
+	}
+	// rev-list also prints a "commit <hash>" line before each formatted one, which never has the text
+	for line := range strings.Lines(out) {
+		hash, subject, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if strings.Contains(subject+" ", text+" ") {
+			return hash, nil
+		}
+	}
+	return "", nil
+}
+
 // operationMarkers maps git state paths to the unfinished operations they signal.
 var operationMarkers = []struct{ path, operation string }{
 	{"MERGE_HEAD", "merge"},
