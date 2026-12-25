@@ -306,14 +306,29 @@ func (e *externalBackend) fileAt(rev, rel string) (content string, found bool, e
 	return content, true, nil
 }
 
-// lastCommitWith returns the newest commit of rev whose message contains text, or an empty string when there
-// is none.
-func (e *externalBackend) lastCommitWith(rev, text string) (string, error) {
-	out, err := e.run("rev-list", "--max-count=1", "--fixed-strings", "--grep="+text, rev, "--")
+// lastCommitWith returns the newest commit of rev that HEAD does not have, that changed one of paths and has text
+// in its subject, or an empty string when there is none. text has to end the subject or be followed by a space
+// there: a commit hook may add something, but "add plan: auth-tokens" is not "add plan: auth".
+func (e *externalBackend) lastCommitWith(rev, text string, paths ...string) (string, error) {
+	args := make([]string, 0, 6+len(paths))
+	// without ^HEAD, a clone made with --filter=tree:0 fetches the trees of its whole history here. without
+	// --full-history, git skips one side of a merge when both sides have the same text.
+	args = append(args, "rev-list", "--full-history", "--format=%H %s", rev, "^HEAD", "--")
+	for _, path := range paths {
+		args = append(args, ":(literal)"+path)
+	}
+	out, err := e.run(args...)
 	if err != nil {
 		return "", fmt.Errorf("find commit in %s: %w", rev, err)
 	}
-	return out, nil
+	// rev-list also prints a "commit <hash>" line before each formatted one, which never has the text
+	for line := range strings.Lines(out) {
+		hash, subject, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if strings.Contains(subject+" ", text+" ") {
+			return hash, nil
+		}
+	}
+	return "", nil
 }
 
 // operationMarkers maps git state paths to the unfinished operations they signal.
@@ -503,9 +518,9 @@ func (e *externalBackend) moveFile(src, dst string) error {
 	return nil
 }
 
-// commit creates a commit with the given message. flags are passed to git commit.
-func (e *externalBackend) commit(msg string, flags ...string) error {
-	_, err := e.run(append([]string{"commit", "-m", msg}, flags...)...)
+// commit creates a commit with the given message.
+func (e *externalBackend) commit(msg string) error {
+	_, err := e.run("commit", "-m", msg)
 	if err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}

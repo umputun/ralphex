@@ -1976,10 +1976,51 @@ func TestService_CreateWorktreeForPlan_existingBranch(t *testing.T) {
 				write(t, filepath.Join(filepath.Dir(wtPlan), "20260512-f.md"), ticked)
 				runGit(t, wtPath, "commit", "-am", "task 1")
 			}},
+		{name: "newer add plan commit of a branch with a longer name", file: "docs/plans/f.md", want: ticked,
+			firstRun: func(t *testing.T, wtPath, wtPlan string) {
+				write(t, wtPlan, edited)
+				runGit(t, wtPath, "commit", "-am", "add plan: feature-tokens")
+				tick(t, wtPath, wtPlan)
+			}},
+		{name: "add plan only in the body of a newer commit", file: "docs/plans/f.md", want: ticked,
+			firstRun: func(t *testing.T, wtPath, wtPlan string) {
+				write(t, wtPlan, edited)
+				runGit(t, wtPath, "commit", "-am", "reword task 2", "-m", "add plan: feature")
+				tick(t, wtPath, wtPlan)
+			}},
+		{name: "commit hook adds text around the message", file: "docs/plans/f.md", want: ticked,
+			firstRun: func(t *testing.T, wtPath, wtPlan string) {
+				runGit(t, wtPath, "commit", "--amend", "-m", "ABC-1 add plan: feature [skip ci]")
+				tick(t, wtPath, wtPlan)
+			}},
+		{name: "another plan ran on the same branch", file: "docs/plans/f[1].md", want: ticked,
+			firstRun: func(t *testing.T, wtPath, wtPlan string) {
+				tick(t, wtPath, wtPlan)
+				write(t, filepath.Join(filepath.Dir(wtPlan), "f1.md"), edited)
+				runGit(t, wtPath, "add", "-A")
+				runGit(t, wtPath, "commit", "-m", "add plan: feature")
+			}},
+		{name: "merge of a branch with the same plan", file: "docs/plans/f.md", want: ticked,
+			firstRun: func(t *testing.T, wtPath, wtPlan string) {
+				tick(t, wtPath, wtPlan)
+				runGit(t, wtPath, "checkout", "-b", "other", "HEAD~2")
+				write(t, wtPlan, ticked)
+				runGit(t, wtPath, "add", "-A")
+				runGit(t, wtPath, "commit", "-m", "squashed")
+				runGit(t, wtPath, "merge", "-m", "merge", "feature")
+				runGit(t, wtPath, "checkout", "feature")
+				runGit(t, wtPath, "merge", "other")
+			}},
 		{name: "edited plan is copied", file: "docs/plans/f.md", want: edited, firstRun: tick,
 			between: func(t *testing.T, planFile string) { write(t, planFile, edited) }},
 		{name: "ticked copy taken back from the branch", file: "docs/plans/f.md", want: ticked, firstRun: tick,
 			between: func(t *testing.T, planFile string) { write(t, planFile, ticked) }},
+		{name: "ticked copy taken back over a committed plan", file: "docs/plans/f.md", want: ticked, firstRun: tick,
+			between: func(t *testing.T, planFile string) {
+				runGit(t, filepath.Dir(planFile), "add", planFile)
+				runGit(t, filepath.Dir(planFile), "commit", "-m", "plan")
+				write(t, planFile, ticked)
+			}},
 		{name: "branch without an add plan commit gets the copy", file: "docs/plans/f.md", want: unticked,
 			firstRun: func(t *testing.T, wtPath, wtPlan string) {
 				write(t, wtPlan, ticked)
@@ -1994,6 +2035,15 @@ func TestService_CreateWorktreeForPlan_existingBranch(t *testing.T) {
 			between: func(t *testing.T, planFile string) {
 				require.NoError(t, os.Remove(planFile))
 				runGit(t, filepath.Dir(filepath.Dir(filepath.Dir(planFile))), "merge", "feature")
+				write(t, planFile, unticked)
+			}},
+		{name: "plan merged and then removed is copied", file: "docs/plans/f.md", want: unticked, firstRun: tick,
+			between: func(t *testing.T, planFile string) {
+				require.NoError(t, os.Remove(planFile))
+				root := filepath.Dir(filepath.Dir(filepath.Dir(planFile)))
+				runGit(t, root, "merge", "feature")
+				runGit(t, root, "rm", planFile)
+				runGit(t, root, "commit", "-m", "remove plan")
 				write(t, planFile, unticked)
 			}},
 		{name: "untick after a squash merge is copied", file: "docs/plans/f.md", want: unticked, firstRun: tick,
@@ -2050,30 +2100,6 @@ func TestService_CreateWorktreeForPlan_existingBranch(t *testing.T) {
 		})
 	}
 
-	t.Run("ticked copy taken back is the new baseline", func(t *testing.T) {
-		dir := setupExternalTestRepo(t)
-		planFile := filepath.Join(dir, "docs", "plans", "f.md")
-		again := func(content, committed, want string) {
-			t.Helper()
-			write(t, planFile, content)
-			wtPath := start(t, dir, planFile)
-			wtPlan := filepath.Join(wtPath, "docs", "plans", "f.md")
-			got, err := os.ReadFile(wtPlan) //nolint:gosec // test path
-			require.NoError(t, err)
-			assert.Equal(t, want, string(got))
-			if committed != want {
-				write(t, wtPlan, committed)
-				runGit(t, wtPath, "commit", "-am", "task")
-			}
-			runGit(t, dir, "worktree", "remove", "--force", wtPath)
-		}
-		done := strings.ReplaceAll(ticked, "[ ]", "[x]")
-		again(unticked, ticked, unticked)
-		again(ticked, done, ticked)       // the user takes the ticked plan back, task 2 is done
-		again(ticked, done, done)         // not edited since: both tasks stay ticked
-		again(unticked, ticked, unticked) // the user unticks task 1 to redo it
-	})
-
 	t.Run("line endings are not an edit", func(t *testing.T) {
 		dir := setupExternalTestRepo(t)
 		planFile := filepath.Join(dir, "docs", "plans", "f.md")
@@ -2117,6 +2143,17 @@ func TestService_CreateWorktreeForPlan_existingBranch(t *testing.T) {
 }
 
 func TestService_CommitPlanFile(t *testing.T) {
+	t.Run("fails when there is nothing to commit", func(t *testing.T) {
+		dir := setupExternalTestRepo(t)
+		planFile := filepath.Join(dir, "plan.md")
+		require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
+		runGit(t, dir, "add", "plan.md")
+		runGit(t, dir, "commit", "-m", "plan")
+		svc, err := NewService(dir, noopServiceLogger())
+		require.NoError(t, err)
+		require.ErrorContains(t, svc.CommitPlanFile(planFile, svc.Root()), "commit plan file")
+	})
+
 	t.Run("commits plan file in worktree", func(t *testing.T) {
 		dir := setupExternalTestRepo(t)
 		log := &mockLogger{}

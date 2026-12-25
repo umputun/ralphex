@@ -36,13 +36,13 @@ type backend interface {
 	fileHasChanges(path string) (bool, error)
 	isIgnored(path string) (bool, error)
 	fileAt(rev, rel string) (content string, found bool, err error)
-	lastCommitWith(rev, text string) (string, error)
+	lastCommitWith(rev, text string, paths ...string) (string, error)
 	hasChangesOtherThan(path string) ([]string, error)
 	operationInProgress() (string, error)
 	hasChangesIn(paths ...string) (bool, error)
 	add(path string) error
 	moveFile(src, dst string) error
-	commit(msg string, flags ...string) error
+	commit(msg string) error
 	commitFiles(msg string, paths ...string) error
 	createInitialCommit(msg string) error
 	diffStats(baseBranch string) (DiffStats, error)
@@ -381,10 +381,11 @@ func (s *Service) CreateWorktreeForPlan(planFile, defaultBranch, branchOverride 
 	return wtPath, planHasChanges, nil
 }
 
-// branchKeepsPlan reports whether an existing branch already has a plan that HEAD does not have, and planFile
-// was not edited since the last "add plan" commit put it there. Copying planFile again would then only undo
-// the ticks of the finished tasks. The branch may hold the plan under the other date form of its name. A plan
-// that the branch holds only in completed/ does not count.
+// branchKeepsPlan reports whether the copy of a plan on an existing branch stays. It does when planFile equals it,
+// so there is nothing to commit, and when HEAD does not have the plan and planFile was not edited since the last
+// "add plan" commit put it on the branch: copying it again would then only undo the ticks of the finished tasks.
+// The branch may hold the plan under the other date form of its name. A plan that the branch holds only in
+// completed/ does not count.
 func (s *Service) branchKeepsPlan(planFile, branch string) (bool, error) {
 	source, err := os.ReadFile(filepath.Clean(planFile))
 	if err != nil {
@@ -395,17 +396,29 @@ func (s *Service) branchKeepsPlan(planFile, branch string) (bool, error) {
 		return false, err
 	}
 
+	// git may store other line endings than the file has, and the backend trims the end of its output
+	sameAsSource := func(text string) bool {
+		normalize := func(text string) string {
+			return strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), " \t\r\n")
+		}
+		return normalize(text) == normalize(string(source))
+	}
+
+	ref := "refs/heads/" + branch
+	onBranch, found, err := s.planAt(ref, rel)
+	if err != nil || !found {
+		return false, err
+	}
+	if sameAsSource(onBranch) {
+		return true, nil
+	}
+
 	// a change to a committed plan is an edit, also when it only unticks a plan that a merge brought to HEAD
 	if _, committed, headErr := s.planAt("HEAD", rel); headErr != nil || committed {
 		return false, headErr
 	}
 
-	ref := "refs/heads/" + branch
-	_, found, err := s.planAt(ref, rel)
-	if err != nil || !found {
-		return false, err
-	}
-	added, err := s.repo.lastCommitWith(ref, addPlanMessage+branch)
+	added, err := s.repo.lastCommitWith(ref, addPlanMessage+branch, planNames(rel)...)
 	if err != nil {
 		return false, fmt.Errorf("last added plan: %w", err)
 	}
@@ -416,22 +429,22 @@ func (s *Service) branchKeepsPlan(planFile, branch string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	return sameAsSource(before), nil
+}
 
-	// git may store other line endings than the file has, and the backend trims the end of its output
-	normalize := func(text string) string {
-		return strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), " \t\r\n")
+// planNames returns the names git may have for a plan: its own one, and the other date form of it if there is one.
+func planNames(rel string) []string {
+	names := []string{filepath.ToSlash(rel)}
+	if alt := plan.AltDateBasename(filepath.Base(rel)); alt != "" {
+		names = append(names, filepath.ToSlash(filepath.Join(filepath.Dir(rel), alt)))
 	}
-	return normalize(before) == normalize(string(source)), nil
+	return names
 }
 
 // planAt returns the plan in the commit rev points to, under its own name or else the other date form of it.
 func (s *Service) planAt(rev, rel string) (content string, found bool, err error) {
-	names := []string{rel}
-	if alt := plan.AltDateBasename(filepath.Base(rel)); alt != "" {
-		names = append(names, filepath.Join(filepath.Dir(rel), alt))
-	}
-	for _, name := range names {
-		content, found, err = s.repo.fileAt(rev, filepath.ToSlash(name))
+	for _, name := range planNames(rel) {
+		content, found, err = s.repo.fileAt(rev, name)
 		if err != nil {
 			return "", false, fmt.Errorf("find plan: %w", err)
 		}
@@ -492,9 +505,7 @@ func (s *Service) CommitPlanFile(planFile, mainRepoRoot string) error {
 	if err := s.repo.add(localPlan); err != nil {
 		return fmt.Errorf("stage plan file: %w", err)
 	}
-	// the branch may already have this text, when the user took its copy back. an empty commit then records it
-	// as the plan the user last gave, for branchKeepsPlan.
-	if err := s.repo.commit(s.appendTrailer(addPlanMessage+branchName), "--allow-empty"); err != nil {
+	if err := s.repo.commit(s.appendTrailer(addPlanMessage + branchName)); err != nil {
 		return fmt.Errorf("commit plan file: %w", err)
 	}
 	return nil
