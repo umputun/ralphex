@@ -3669,7 +3669,7 @@ func TestExecutePlan_summaryNamesArchivedPlan(t *testing.T) {
 	const dashed, compact = "docs/plans/2026-05-12-foo.md", "docs/plans/20260512-foo.md"
 	tests := []struct {
 		name  string
-		files []string // the plan as the run left it, and copies of earlier runs
+		files []string
 		want  string
 	}{
 		{name: "same name", files: []string{dashed}, want: "docs/plans/completed/2026-05-12-foo.md"},

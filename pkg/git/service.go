@@ -589,7 +589,8 @@ func (s *Service) RemoveWorktree(path string) error {
 // repository are left staged rather than swept into it.
 // Creates the completed/ directory if it doesn't exist.
 // archived is the path in completed/, with the name the plan has after a rename during the run. It is empty when
-// the move failed.
+// the move failed. If the run archived the plan itself and completed/ has both date forms, archived is the one
+// named as planFile, which may be an earlier plan.
 // Uses git mv if the file is tracked, falls back to os.Rename for untracked files.
 // A plan git has no change for is moved without a commit, and movedOnly is true: it is outside the
 // repository, or git tracks neither copy because it ignores completed/ as well as the plan.
@@ -599,9 +600,9 @@ func (s *Service) RemoveWorktree(path string) error {
 // date-format rename as already-moved.
 // When the source is missing but a file with the alternate date-prefix exists alongside it
 // (in-place rename, e.g. git mv 2026-05-12-foo.md 20260512-foo.md), the renamed file is
-// used as the source so the move can complete with its current name. If an alternate-date
-// copy already exists at the destination (e.g. from a prior same-day run with the same slug),
-// the move is skipped so neither file is clobbered.
+// used as the source so the move can complete with its current name.
+// If the source still exists and completed/ already has a file with its name (e.g. from a prior
+// same-day run with the same slug), returns an error and leaves both files in place.
 func (s *Service) MovePlanToCompleted(planFile string) (archived string, movedOnly bool, err error) {
 	// create completed directory
 	completedDir := filepath.Join(filepath.Dir(planFile), "completed")
