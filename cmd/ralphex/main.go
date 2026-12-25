@@ -512,13 +512,13 @@ func buildNotifyResult(req executePlanRequest, branch, elapsed string, stats git
 
 // displayStats prints completion summary with optional diff statistics and paths.
 // mirrors the startup header format using displayMeta for plan/branch/progress.
-// shows the completed/ path only when the archive succeeded; original path when it was
+// shows archivedPlan, the path in completed/, when the archive succeeded; original path when it was
 // skipped or failed. a failed archive can still have moved the file on disk, which is
 // what the planMoveErr note points at: it is non-nil only when the archive was attempted
 // and failed, and it goes last because the warning at the failure site is well above the
 // completion line.
 func displayStats(req executePlanRequest, baseLog *progress.Logger, runnerLog processor.Logger, stats git.DiffStats, elapsed, branch string,
-	planMoved bool, planMoveErr error) {
+	archivedPlan string, planMoveErr error) {
 	if stats.Files > 0 {
 		// under --serve the runner logger is the BroadcastLogger, which also publishes the line
 		if w, ok := runnerLog.(interface{ LogDiffStats(int, int, int) }); ok {
@@ -535,8 +535,8 @@ func displayStats(req executePlanRequest, baseLog *progress.Logger, runnerLog pr
 	planPath, planNote := "", ""
 	if req.PlanFile != "" {
 		planPath = req.PlanFile
-		if planMoved {
-			planPath = filepath.Join(filepath.Dir(req.PlanFile), "completed", filepath.Base(req.PlanFile))
+		if archivedPlan != "" {
+			planPath = archivedPlan
 			// in worktree mode the archive exists only in the branch's history: the worktree is
 			// deleted moments later and the main checkout keeps the user's own untouched copy,
 			// so an unqualified path names a file that is about to resolve to nothing.
@@ -698,12 +698,12 @@ func executePlan(ctx context.Context, o opts, req executePlanRequest) error {
 	}
 
 	// track actual success so the completion summary reflects where the plan really lives
-	planMoved, planMoveErr := archivePlan(req, runnerLog)
+	archivedPlan, planMoveErr := archivePlan(req, runnerLog)
 
 	// notify after the archive so a retained worktree is already recorded when the message goes out
 	sendNotification(req, branch, elapsed, stats, nil)
 
-	displayStats(req, plr.baseLog, runnerLog, stats, elapsed, branch, planMoved, planMoveErr)
+	displayStats(req, plr.baseLog, runnerLog, stats, elapsed, branch, archivedPlan, planMoveErr)
 	keepDashboardAlive(ctx, o, req, plr.closeLog)
 
 	return nil
@@ -979,10 +979,11 @@ func makePauseHandler(stdin io.Reader, stdout io.Writer) func(ctx context.Contex
 // logger, so the progress file holds it - a bare stderr write left no trace in the run's own record.
 // the archive always runs against req.GitSvc, so in worktree mode the move and its commit land
 // on the feature branch alongside the ticked plan rather than in the user's main checkout.
-// the returned error is what displayStats repeats at the end of the summary.
-func archivePlan(req executePlanRequest, log processor.Logger) (moved bool, err error) {
+// it returns the path of the archived plan, empty when there is none; displayStats prints it, and repeats the
+// error at the end of the summary.
+func archivePlan(req executePlanRequest, log processor.Logger) (archived string, err error) {
 	if !shouldMovePlan(req) {
-		return false, nil
+		return "", nil
 	}
 
 	// armed before the move rather than on failure: a hook that hangs until the interrupt
@@ -993,7 +994,7 @@ func archivePlan(req executePlanRequest, log processor.Logger) (moved bool, err 
 		req.WtPreserve.Store(true)
 	}
 
-	movedOnly, moveErr := req.GitSvc.MovePlanToCompleted(req.PlanFile)
+	archived, movedOnly, moveErr := req.GitSvc.MovePlanToCompleted(req.PlanFile)
 	if moveErr != nil {
 		// under --serve the runner logger is the BroadcastLogger, which also publishes the warning
 		if w, ok := log.(web.WarnWriter); ok {
@@ -1001,12 +1002,12 @@ func archivePlan(req executePlanRequest, log processor.Logger) (moved bool, err 
 		} else {
 			log.Print("WARN: failed to move plan to completed: %v", moveErr)
 		}
-		return false, fmt.Errorf("move %s: %w", filepath.Base(req.PlanFile), moveErr)
+		return "", fmt.Errorf("move %s: %w", filepath.Base(req.PlanFile), moveErr)
 	}
 	if req.WtPreserve != nil && !movedOnly {
 		req.WtPreserve.Store(false)
 	}
-	return true, nil
+	return archived, nil
 }
 
 // shouldMovePlan returns true when a completed plan file should be moved to the

@@ -542,7 +542,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		log := &mockLogger{}
 		svc.log = log
 
-		_, err = svc.MovePlanToCompleted(planFile)
+		_, _, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		// original file should not exist
@@ -570,7 +570,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		planFile := filepath.Join(plansDir, "untracked-feature.md")
 		require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
 
-		_, err = svc.MovePlanToCompleted(planFile)
+		_, _, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		// original file should not exist
@@ -600,7 +600,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		require.NoError(t, os.WriteFile(unrelated, []byte("wip"), 0o600))
 		require.NoError(t, svc.repo.add(unrelated))
 
-		_, err = svc.MovePlanToCompleted(planFile)
+		_, _, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		files := runGit(t, dir, "show", "--name-status", "--format=", "HEAD")
@@ -632,7 +632,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		require.NoError(t, os.WriteFile(unrelated, []byte("wip"), 0o600))
 		require.NoError(t, svc.repo.add(unrelated))
 
-		_, err = svc.MovePlanToCompleted(planFile)
+		_, _, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		files := runGit(t, dir, "show", "--name-status", "--format=", "HEAD")
@@ -675,7 +675,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 				planFile := filepath.Join(plansDir, "feature.md")
 				require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
 
-				movedOnly, err := svc.MovePlanToCompleted(planFile)
+				_, movedOnly, err := svc.MovePlanToCompleted(planFile)
 				require.NoError(t, err)
 
 				assert.True(t, movedOnly)
@@ -704,7 +704,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		runGit(t, dir, "add", "-f", ".gitignore", "docs/plans/feature.md")
 		runGit(t, dir, "commit", "-m", "add plan")
 
-		movedOnly, err := svc.MovePlanToCompleted(planFile)
+		_, movedOnly, err := svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		assert.False(t, movedOnly)
@@ -738,7 +738,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(planFile), 0o750))
 		require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
 
-		movedOnly, err := svc.MovePlanToCompleted(planFile)
+		_, movedOnly, err := svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		assert.False(t, movedOnly)
@@ -757,7 +757,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 				}
 				require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
 
-				movedOnly, err := svc.MovePlanToCompleted(planFile)
+				_, movedOnly, err := svc.MovePlanToCompleted(planFile)
 				require.NoError(t, err)
 
 				assert.False(t, movedOnly)
@@ -771,7 +771,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		svc, dir, sourceFile := repoIgnoringTrackedPlan(t, "20260512-foo.md")
 		runGit(t, dir, "rm", "--cached", "docs/plans/20260512-foo.md")
 
-		_, err := svc.MovePlanToCompleted(filepath.Join(filepath.Dir(sourceFile), "2026-05-12-foo.md"))
+		_, _, err := svc.MovePlanToCompleted(filepath.Join(filepath.Dir(sourceFile), "2026-05-12-foo.md"))
 		require.ErrorContains(t, err, "commit plan move")
 		assert.Equal(t, "D  docs/plans/20260512-foo.md\n", runGit(t, dir, "status", "--porcelain"))
 	})
@@ -780,7 +780,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		svc, dir, planFile := repoIgnoringTrackedPlan(t, "2026-05-12-foo.md")
 		require.NoError(t, os.Rename(planFile, filepath.Join(filepath.Dir(planFile), "20260512-foo.md")))
 
-		_, err := svc.MovePlanToCompleted(planFile)
+		_, _, err := svc.MovePlanToCompleted(planFile)
 		require.ErrorContains(t, err, "commit plan move")
 		assert.Equal(t, " D docs/plans/2026-05-12-foo.md\n", runGit(t, dir, "status", "--porcelain"))
 	})
@@ -820,7 +820,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 					require.NoError(t, os.Rename(filepath.Join(dir, step[1]), filepath.Join(dir, step[2])))
 				}
 
-				movedOnly, err := svc.MovePlanToCompleted(planFile)
+				_, movedOnly, err := svc.MovePlanToCompleted(planFile)
 				require.NoError(t, err)
 
 				assert.False(t, movedOnly)
@@ -839,7 +839,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(planFile), 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(planFile), "20260512-foo.md"), []byte("# Plan"), 0o600))
 
-		movedOnly, err := svc.MovePlanToCompleted(planFile)
+		_, movedOnly, err := svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		assert.False(t, movedOnly)
@@ -854,7 +854,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		require.NoError(t, os.WriteFile(planFile, []byte("# Plan"), 0o600))
 		svc.repo = failingStatusBackend{svc.repo}
 
-		_, err := svc.MovePlanToCompleted(planFile)
+		_, _, err := svc.MovePlanToCompleted(planFile)
 		require.ErrorContains(t, err, "commit plan move")
 		assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
 	})
@@ -866,7 +866,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 			t.Skip("filesystem is case-insensitive")
 		}
 
-		_, err := svc.MovePlanToCompleted(planFile)
+		_, _, err := svc.MovePlanToCompleted(planFile)
 		require.ErrorContains(t, err, "move plan")
 		assert.FileExists(t, other)
 		assert.Empty(t, runGit(t, dir, "status", "--porcelain"))
@@ -907,7 +907,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 				svc, err := NewService(dir, noopServiceLogger())
 				require.NoError(t, err)
 
-				movedOnly, err := svc.MovePlanToCompleted(planFile)
+				_, movedOnly, err := svc.MovePlanToCompleted(planFile)
 				if !tc.wantCommit {
 					require.Error(t, err, "the deletion of docs/plans/Plan.md is not committed")
 					return
@@ -938,7 +938,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		_, err = os.Stat(completedDir)
 		require.True(t, os.IsNotExist(err))
 
-		_, err = svc.MovePlanToCompleted(planFile)
+		_, _, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		// completed dir should now exist
@@ -966,7 +966,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		require.True(t, os.IsNotExist(err))
 
 		// should return nil (not error)
-		movedOnly, err := svc.MovePlanToCompleted(planFile)
+		_, movedOnly, err := svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 		assert.False(t, movedOnly)
 
@@ -993,7 +993,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		_, err = os.Stat(planFile)
 		require.True(t, os.IsNotExist(err))
 
-		_, err = svc.MovePlanToCompleted(planFile)
+		_, _, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		require.Len(t, log.logs, 1)
@@ -1020,7 +1020,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		_, err = os.Stat(planFile)
 		require.True(t, os.IsNotExist(err))
 
-		_, err = svc.MovePlanToCompleted(planFile)
+		_, _, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		require.Len(t, log.logs, 1)
@@ -1048,7 +1048,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		_, err = os.Stat(planFile)
 		require.True(t, os.IsNotExist(err))
 
-		_, err = svc.MovePlanToCompleted(planFile)
+		_, _, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		// renamed source should be gone
@@ -1078,7 +1078,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		_, err = os.Stat(planFile)
 		require.True(t, os.IsNotExist(err))
 
-		_, err = svc.MovePlanToCompleted(planFile)
+		_, _, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		_, err = os.Stat(renamedPath)
@@ -1117,7 +1117,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 		_, err = os.Stat(planFile)
 		require.True(t, os.IsNotExist(err))
 
-		_, err = svc.MovePlanToCompleted(planFile)
+		_, _, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		// renamed source should be gone (was moved, not abandoned)
@@ -1164,7 +1164,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 
 		statusBefore := runGit(t, dir, "status", "--porcelain")
 
-		_, err = svc.MovePlanToCompleted(planFile)
+		_, _, err = svc.MovePlanToCompleted(planFile)
 		require.Error(t, err, "a collision is not an archived plan and must not report success")
 		assert.Contains(t, err.Error(), "refusing to overwrite")
 
@@ -1202,7 +1202,7 @@ func TestService_MovePlanToCompleted(t *testing.T) {
 
 		statusBefore := runGit(t, dir, "status", "--porcelain")
 
-		_, err = svc.MovePlanToCompleted(planFile)
+		_, _, err = svc.MovePlanToCompleted(planFile)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "refusing to overwrite")
 
@@ -2504,7 +2504,7 @@ func TestService_CommitWithTrailer(t *testing.T) {
 		require.NoError(t, svc.repo.add(planFile))
 		require.NoError(t, svc.repo.commit("add plan"))
 
-		_, err = svc.MovePlanToCompleted(planFile)
+		_, _, err = svc.MovePlanToCompleted(planFile)
 		require.NoError(t, err)
 
 		out := runGit(t, dir, "log", "-1", "--format=%B")
