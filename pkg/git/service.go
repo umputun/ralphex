@@ -449,15 +449,18 @@ func (s *Service) branchKeepsPlan(planFile, branch string) (bool, error) {
 // checkArchivedPlan returns an error when the checked out branch has the plan the run will read at planFile only in
 // completed/: no task of it would start, and a different plan committed under the same name would be reported as done.
 func (s *Service) checkArchivedPlan(planFile, branch string) error {
-	for _, path := range plan.CandidatePaths(planFile) {
-		if _, err := os.Stat(path); os.IsNotExist(err) {
+	if _, err := os.Stat(planFile); !os.IsNotExist(err) {
+		return nil
+	}
+	for _, path := range plan.CandidatePaths(planFile)[1:] {
+		if _, err := os.Stat(path); err != nil {
 			continue
 		}
 		if filepath.Dir(path) == filepath.Dir(planFile) {
 			return nil
 		}
 		return fmt.Errorf("branch %q has this plan only in completed/, so no task of it would run; "+
-			"for a new plan, go back to the default branch and pass a new branch name with --branch; "+
+			"for a new plan, run it from the default branch with a new branch name in --branch; "+
 			"to repeat the reviews of a finished one, run ralphex --review on %q", branch, branch)
 	}
 	return nil
