@@ -540,7 +540,7 @@ func displayStats(req executePlanRequest, baseLog *progress.Logger, runnerLog pr
 			// in worktree mode the archive exists only in the branch's history: the worktree is
 			// deleted moments later and the main checkout keeps the user's own untouched copy,
 			// so an unqualified path names a file that is about to resolve to nothing.
-			// a worktree still marked for retention means the move was not committed.
+			// a worktree still marked for retention means the move is not known to be committed.
 			if req.WtPreserve != nil && !req.WtPreserve.Load() {
 				planNote = " (committed on branch " + branch + ")"
 			}

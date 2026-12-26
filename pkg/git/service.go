@@ -629,7 +629,7 @@ func (s *Service) RemoveWorktree(path string) error {
 // A plan git has no change for is moved without a commit, and movedOnly is true: it is outside the
 // repository, or git tracks neither copy because it ignores completed/ as well as the plan.
 // If the source file doesn't exist but the destination does, logs a message and returns nil. movedOnly is true
-// there when git does not have that move committed.
+// there unless git confirms that the move is committed: any change in completed/ or a failed check counts as not.
 // Also returns nil when the source is missing and a basename with the alternate date-prefix
 // convention (YYYY-MM-DD ↔ YYYYMMDD) exists in completed/, treating an LLM-driven
 // date-format rename as already-moved.
