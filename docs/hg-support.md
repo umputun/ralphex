@@ -110,6 +110,8 @@ syntax: glob
 
 2. The `.ralphex/.gitignore` file is invisible to git (it ignores itself) and harmless in hg repos.
 
+Without the `.hgignore` entry, the progress log counts as a change in every review round, so `review_patience` never ends an external review.
+
 ## Limitations
 
 ### Default branch must be set explicitly

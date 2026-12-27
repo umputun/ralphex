@@ -21,7 +21,7 @@ vcs_command = /path/to/scripts/hg2git/hg2git.sh
 
 ## Supported commands
 
-`rev-parse`, `symbolic-ref`, `show-ref`, `status`, `log`, `diff`, `add`, `commit`, `checkout`, `check-ignore`, `worktree` (returns error - not supported in hg)
+`rev-parse`, `symbolic-ref`, `show-ref`, `status`, `log`, `diff`, `ls-files`, `hash-object`, `add`, `commit`, `checkout`, `check-ignore`, `worktree` (returns error - not supported in hg)
 
 ## Testing
 
@@ -29,7 +29,7 @@ vcs_command = /path/to/scripts/hg2git/hg2git.sh
 bash scripts/hg2git/hg2git_test.sh
 ```
 
-The `check-ignore`, `commit` and `diff --numstat` tests need no Mercurial and always run. The rest run against a live Mercurial repository found in a parent directory, and are skipped if there is none.
+The `check-ignore`, `commit`, `diff`, `ls-files` and `hash-object` tests need no Mercurial and always run. The rest run against a live Mercurial repository found in a parent directory, and are skipped if there is none.
 
 ## Requirements
 
