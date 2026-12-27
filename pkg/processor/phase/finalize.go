@@ -67,6 +67,11 @@ func (p *FinalizePhase) Run(ctx context.Context) error {
 		return nil
 	}
 
+	if execResult.TimedOut {
+		p.log.Print("warning: finalize step did not complete cleanly (session timed out, non-blocking)")
+		return nil
+	}
+
 	p.log.Print("finalize step completed")
 	return nil
 }
