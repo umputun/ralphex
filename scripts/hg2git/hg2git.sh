@@ -291,9 +291,42 @@ diff)
         for f in "${!all_files[@]}"; do
             printf '%s\t%s\t%s\n' "${added[$f]:-0}" "${removed[$f]:-0}" "$f"
         done
+    elif [[ "$*" == "HEAD" ]]; then
+        # uncommitted changes. hg would take HEAD for a file name and report no change.
+        # --git includes the contents of binary files and mode changes. HGPLAIN does not reset
+        # the hgrc settings that hide whitespace changes, so turn them off here.
+        # hg diff leaves out a file deleted without hg rm, so list the changed files too
+        # --subrepos: hg leaves out changes in subrepositories otherwise
+        HGPLAIN=1 hg diff --git --subrepos --config diff.ignorews=0 --config diff.ignorewsamount=0 \
+            --config diff.ignorewseol=0 --config diff.ignoreblanklines=0
+        HGPLAIN=1 hg status --subrepos --modified --added --removed --deleted
     else
         # plain diff, pass through
         hg diff "$@"
+    fi
+    ;;
+
+# ---------------------------------------------------------------------------
+# untracked files
+# ---------------------------------------------------------------------------
+
+ls-files)
+    if [[ "$*" == "-z --others --exclude-standard" ]]; then
+        HGPLAIN=1 hg status --subrepos --unknown --no-status --print0
+    else
+        echo "hg2git: ls-files: unsupported arguments: $*" >&2
+        exit 1
+    fi
+    ;;
+
+hash-object)
+    # not a git blob hash: ralphex only compares it with an earlier one of the same file.
+    # cksum is in POSIX, sha256sum is missing on some macOS versions
+    if [[ $# -eq 2 && "$1" == "--" ]]; then
+        cksum < "$2"
+    else
+        echo "hg2git: hash-object: unsupported arguments: $*" >&2
+        exit 1
     fi
     ;;
 
