@@ -2,6 +2,8 @@ package processor
 
 import (
 	"context"
+	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -457,4 +459,54 @@ func TestExecutionPolicy_SessionTimeoutClearsSignalOnTimeout(t *testing.T) {
 	require.NoError(t, result.Result.Error)
 	assert.Empty(t, result.Result.Signal)
 	assert.True(t, result.TimedOut)
+}
+
+func TestExecutionPolicy_ShowsMatchedLine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs sh")
+	}
+	patterns := []string{"model is at capacity"}
+
+	tests := []struct {
+		name string
+		exec executor.ClaudeExecutor
+		wait time.Duration
+		want string // the line before the output of the tool
+	}{
+		{name: "error", exec: executor.ClaudeExecutor{ErrorPatterns: patterns},
+			want: `error: detected "model is at capacity" in claude output`},
+		{name: "limit", exec: executor.ClaudeExecutor{LimitPatterns: patterns},
+			want: `error: detected "model is at capacity" in claude output`},
+		{name: "limit with wait", exec: executor.ClaudeExecutor{LimitPatterns: patterns}, wait: time.Millisecond,
+			want: `rate limit detected: "model is at capacity" in claude output, waiting 1ms before retry...`},
+		{name: "retry", exec: executor.ClaudeExecutor{RetryPatterns: patterns},
+			want: `transient claude error detected: "model is at capacity", treating as session timeout`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			log := newMockLogger()
+			policy := newRetryPolicy(retryPolicyOpts{log: log, waitOnLimit: tc.wait})
+			tc.exec.Command = "sh"
+			tc.exec.Args = `-c "echo 'The model is at capacity. Try a different model.'; exit 1"`
+
+			calls := 0
+			run := func(ctx context.Context, prompt string) executor.Result {
+				calls++
+				if calls > 1 {
+					return executor.Result{Output: "done"}
+				}
+				return tc.exec.Run(ctx, prompt)
+			}
+			result := policy.Run(t.Context(), run, "prompt", "claude")
+			_ = policy.HandlePatternMatchError(result.Result.Error, "claude")
+
+			lines := make([]string, 0, len(log.PrintCalls()))
+			for _, call := range log.PrintCalls() {
+				lines = append(lines, fmt.Sprintf(call.Format, call.Args...))
+			}
+			require.GreaterOrEqual(t, len(lines), 2, "log: %q", lines)
+			assert.Equal(t, []string{tc.want, "claude output: The model is at capacity. Try a different model."}, lines[:2])
+		})
+	}
 }

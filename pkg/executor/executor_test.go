@@ -2365,3 +2365,34 @@ func TestClaudeExecutor_Run_EffortFlag(t *testing.T) {
 		assert.Equal(t, 1, countFlag(capturedArgs, "--effort"), "should have exactly one --effort flag")
 	})
 }
+
+func TestClaudeExecutor_Run_PatternErrorShowsLine(t *testing.T) {
+	// a string result is not streamed to the user, so the error is the only place that can show it
+	const stream = `{"type":"result","is_error":true,"result":"Request rejected.\nsession limit reached, resets 1pm (Europe/Minsk)"}`
+	patterns := []string{"session limit"}
+	const line = `"session limit": session limit reached, resets 1pm (Europe/Minsk)`
+
+	tests := []struct {
+		name string
+		exec ClaudeExecutor
+		want string
+	}{
+		{name: "limit", exec: ClaudeExecutor{LimitPatterns: patterns}, want: "detected limit pattern: " + line},
+		{name: "error", exec: ClaudeExecutor{ErrorPatterns: patterns}, want: "detected error pattern: " + line},
+		{name: "retry", exec: ClaudeExecutor{RetryPatterns: patterns}, want: "detected retry pattern: " + line},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.exec.cmdRunner = &mocks.CommandRunnerMock{
+				RunFunc: func(_ context.Context, _ string, _ ...string) (io.Reader, func() error, error) {
+					return strings.NewReader(stream), func() error { return nil }, nil
+				},
+			}
+
+			result := tc.exec.Run(context.Background(), "test prompt")
+
+			require.EqualError(t, result.Error, tc.want)
+		})
+	}
+}

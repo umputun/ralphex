@@ -126,7 +126,7 @@ func (e *CustomExecutor) Run(ctx context.Context, promptContent string) Result {
 			return Result{
 				Output: output,
 				Signal: signal,
-				Error:  &LimitPatternError{Pattern: pattern, HelpCmd: e.Script + " --help"},
+				Error:  &LimitPatternError{Pattern: pattern, Line: matchedLine(output, pattern), HelpCmd: e.Script + " --help"},
 			}
 		}
 
@@ -135,7 +135,7 @@ func (e *CustomExecutor) Run(ctx context.Context, promptContent string) Result {
 			return Result{
 				Output: output,
 				Signal: signal,
-				Error:  &PatternMatchError{Pattern: pattern, HelpCmd: e.Script + " --help"},
+				Error:  &PatternMatchError{Pattern: pattern, Line: matchedLine(output, pattern), HelpCmd: e.Script + " --help"},
 			}
 		}
 	}

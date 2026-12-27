@@ -368,40 +368,38 @@ func (e *CodexExecutor) idleTimeoutResult(stdoutContent, signal string, stderr s
 //
 // Order:
 //  1. stdout LimitPatterns
-//  2. stderr.limitMatch (prefix-gated)
+//  2. stderr.limitLine (prefix-gated)
 //  3. stdout ErrorPatterns
-//  4. stderr.errorMatch (prefix-gated)
+//  4. stderr.errorLine (prefix-gated)
 //
 // returns LimitPatternError or PatternMatchError when a pattern matches; nil otherwise.
 func (e *CodexExecutor) checkPatterns(stdoutContent string, stderr stderrResult) error {
 	// limit-class first — across both sources
-	if pattern := matchPattern(stdoutContent, e.LimitPatterns); pattern != "" {
-		return &LimitPatternError{Pattern: pattern, HelpCmd: "codex /status"}
-	}
-	if stderr.limitMatch != "" {
-		return &LimitPatternError{Pattern: stderr.limitMatch, HelpCmd: "codex /status"}
+	for _, text := range []string{stdoutContent, stderr.limitLine} {
+		if pattern := matchPattern(text, e.LimitPatterns); pattern != "" {
+			return &LimitPatternError{Pattern: pattern, Line: matchedLine(text, pattern), HelpCmd: "codex /status"}
+		}
 	}
 
 	// error-class second
-	if pattern := matchPattern(stdoutContent, e.ErrorPatterns); pattern != "" {
-		return &PatternMatchError{Pattern: pattern, HelpCmd: "codex /status"}
-	}
-	if stderr.errorMatch != "" {
-		return &PatternMatchError{Pattern: stderr.errorMatch, HelpCmd: "codex /status"}
+	for _, text := range []string{stdoutContent, stderr.errorLine} {
+		if pattern := matchPattern(text, e.ErrorPatterns); pattern != "" {
+			return &PatternMatchError{Pattern: pattern, Line: matchedLine(text, pattern), HelpCmd: "codex /status"}
+		}
 	}
 
 	return nil
 }
 
 // stderrResult holds processed stderr output and any error from reading.
-// limitMatch and errorMatch capture the FIRST limit/error pattern that fires
-// during streaming, on the untruncated, un-evicted line — so detection is not
+// limitLine and errorLine capture the FIRST line that matches a limit/error pattern
+// during streaming, untruncated and un-evicted — so detection is not
 // subject to the lastLines tail truncation (5 lines, 256 runes per line).
 type stderrResult struct {
-	lastLines  []string // last few lines of stderr for error context
-	limitMatch string   // first matched limit pattern seen on stderr (live scan)
-	errorMatch string   // first matched error pattern seen on stderr (live scan)
-	err        error
+	lastLines []string // last few lines of stderr for error context
+	limitLine string   // first stderr line that matches a limit pattern (live scan)
+	errorLine string   // first stderr line that matches an error pattern (live scan)
+	err       error
 }
 
 // stderrStreamOpts bundles the per-invocation streaming inputs for processStderr.
@@ -419,12 +417,11 @@ type stderrStreamOpts struct {
 // regardless of how much chatter follows. see stderrStreamOpts for the
 // per-invocation streaming inputs.
 func (e *CodexExecutor) processStderr(ctx context.Context, r io.Reader, opts stderrStreamOpts) stderrResult {
-	const maxTailLines = 5    // keep last N lines for error context
-	const maxLineLength = 256 // truncate long lines to avoid oversized error strings
+	const maxTailLines = 5 // keep last N lines for error context
 
 	state := &codexFilterState{firstRun: opts.firstRun}
 	var tail []string
-	var limitMatch, errorMatch string
+	var limitLine, errorLine string
 	sessionIDSent := false
 
 	err := readLines(ctx, r, func(line string) {
@@ -434,7 +431,7 @@ func (e *CodexExecutor) processStderr(ctx context.Context, r io.Reader, opts std
 		// scan untruncated line for patterns first; record only the first hit
 		// per category so detection is eviction- and truncation-resistant.
 		// restricted to CLI-error-prefixed lines (see scanLineForPatterns).
-		e.scanLineForPatterns(line, &limitMatch, &errorMatch)
+		e.scanLineForPatterns(line, &limitLine, &errorLine)
 
 		// surface session id from header block to caller (once) so the rollout
 		// file can be tailed in parallel for assistant-message streaming.
@@ -450,11 +447,7 @@ func (e *CodexExecutor) processStderr(ctx context.Context, r io.Reader, opts std
 
 		// capture non-empty lines for error context, preserving original formatting
 		if strings.TrimSpace(line) != "" {
-			stored := line
-			if runes := []rune(stored); len(runes) > maxLineLength {
-				stored = string(runes[:maxLineLength]) + "..."
-			}
-			tail = append(tail, stored)
+			tail = append(tail, truncateLine(line))
 			if len(tail) > maxTailLines {
 				copy(tail, tail[1:])
 				tail = tail[:maxTailLines]
@@ -469,28 +462,24 @@ func (e *CodexExecutor) processStderr(ctx context.Context, r io.Reader, opts std
 	})
 
 	if err != nil {
-		return stderrResult{lastLines: tail, limitMatch: limitMatch, errorMatch: errorMatch, err: fmt.Errorf("read stderr: %w", err)}
+		return stderrResult{lastLines: tail, limitLine: limitLine, errorLine: errorLine, err: fmt.Errorf("read stderr: %w", err)}
 	}
-	return stderrResult{lastLines: tail, limitMatch: limitMatch, errorMatch: errorMatch}
+	return stderrResult{lastLines: tail, limitLine: limitLine, errorLine: errorLine}
 }
 
-// scanLineForPatterns updates limitMatch / errorMatch with the first matching
-// limit/error pattern found in line, gated by isCodexErrorLine so progress
+// scanLineForPatterns records line in limitLine / errorLine when it is the first
+// one to match a limit/error pattern, gated by isCodexErrorLine so progress
 // chatter cannot trigger false positives. Once each match has been recorded
 // it sticks for the rest of the run.
-func (e *CodexExecutor) scanLineForPatterns(line string, limitMatch, errorMatch *string) {
+func (e *CodexExecutor) scanLineForPatterns(line string, limitLine, errorLine *string) {
 	if !isCodexErrorLine(line) {
 		return
 	}
-	if *limitMatch == "" {
-		if pattern := matchPattern(line, e.LimitPatterns); pattern != "" {
-			*limitMatch = pattern
-		}
+	if *limitLine == "" && matchPattern(line, e.LimitPatterns) != "" {
+		*limitLine = line
 	}
-	if *errorMatch == "" {
-		if pattern := matchPattern(line, e.ErrorPatterns); pattern != "" {
-			*errorMatch = pattern
-		}
+	if *errorLine == "" && matchPattern(line, e.ErrorPatterns) != "" {
+		*errorLine = line
 	}
 }
 

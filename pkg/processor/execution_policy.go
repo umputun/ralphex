@@ -36,6 +36,7 @@ func (p *retryPolicy) Run(ctx context.Context, run func(context.Context, string)
 
 		if retryErr, ok := errors.AsType[*executor.RetryPatternError](result.Result.Error); ok {
 			p.log.Print("transient %s error detected: %q, treating as session timeout", toolName, retryErr.Pattern)
+			p.log.Print("%s output: %s", toolName, retryErr.Line)
 			result.Result.Error = nil
 			result.Result.Signal = ""
 			return phase.ExecutionResult{Result: result.Result, TimedOut: true}
@@ -52,6 +53,7 @@ func (p *retryPolicy) Run(ctx context.Context, run func(context.Context, string)
 
 		p.log.Print("rate limit detected: %q in %s output, waiting %s before retry...",
 			limitErr.Pattern, toolName, p.waitOnLimit)
+		p.log.Print("%s output: %s", toolName, limitErr.Line)
 
 		if err := p.Sleep(ctx, p.waitOnLimit); err != nil {
 			return phase.ExecutionResult{Result: executor.Result{Error: fmt.Errorf("interrupted during limit wait: %w", ctx.Err())}}
@@ -62,11 +64,13 @@ func (p *retryPolicy) Run(ctx context.Context, run func(context.Context, string)
 func (p *retryPolicy) HandlePatternMatchError(err error, tool string) error {
 	if patternErr, ok := errors.AsType[*executor.PatternMatchError](err); ok {
 		p.log.Print("error: detected %q in %s output", patternErr.Pattern, tool)
+		p.log.Print("%s output: %s", tool, patternErr.Line)
 		p.log.Print("run '%s' for more information", patternErr.HelpCmd)
 		return err
 	}
 	if limitErr, ok := errors.AsType[*executor.LimitPatternError](err); ok {
 		p.log.Print("error: detected %q in %s output", limitErr.Pattern, tool)
+		p.log.Print("%s output: %s", tool, limitErr.Line)
 		p.log.Print("run '%s' for more information", limitErr.HelpCmd)
 		return err
 	}
