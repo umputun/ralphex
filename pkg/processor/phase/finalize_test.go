@@ -112,6 +112,21 @@ func TestFinalizePhase_LimitPatternWithoutWaitLogsAndContinues(t *testing.T) {
 	assertLogContains(t, log, "detected")
 }
 
+func TestFinalizePhase_TimeoutIsNotReportedAsCompleted(t *testing.T) {
+	exec := newTaskPhaseMockExecutor(nil)
+	phase, log, _ := finalizePhaseFromRunner(t, finalizePhaseTestOpts{
+		cfg: Config{MaxIterations: 50, FinalizeEnabled: true}, exec: exec,
+	})
+	phase.policy = newScriptedTestPolicy(log, ExecutionResult{Result: executor.Result{Output: "partial output"}, TimedOut: true})
+
+	err := phase.Run(t.Context())
+
+	require.NoError(t, err)
+	assert.Len(t, exec.RunCalls(), 1)
+	assertLogContains(t, log, "finalize step did not complete cleanly")
+	assertLogNotContains(t, log, "finalize step completed")
+}
+
 func assertFinalizeSectionPrinted(t *testing.T, log *mockLogger) {
 	t.Helper()
 	for _, call := range log.PrintSectionCalls() {
