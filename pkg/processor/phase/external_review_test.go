@@ -301,6 +301,27 @@ func TestExternalReviewPhaseStalemateBreaksAfterPatience(t *testing.T) {
 	assertLogContains(t, log, "stalemate detected")
 }
 
+// hashing the working tree starts a process per untracked file, wasted when nothing reads the result
+func TestExternalReviewPhaseSkipsGitStateWithoutPatience(t *testing.T) {
+	review := newTaskPhaseMockExecutor([]executor.Result{{Output: "fixed issue"}, {Output: "done", Signal: status.CodexDone}})
+	external := newTaskPhaseMockExecutor([]executor.Result{{Output: "found issue"}, {Output: "found nothing"}})
+	phase, _ := externalReviewPhaseFromRunner(t, externalReviewPhaseTestOpts{
+		cfg:    Config{MaxIterations: 50, MaxExternalIterations: 5, CodexEnabled: true, AppConfig: testAppConfig(t)},
+		review: review, external: external,
+	})
+	fingerprints := 0
+	git := &gitCheckerMock{DiffFingerprintFunc: func() (string, error) { fingerprints++; return "diff", nil }}
+	phase.git.deps.Git = git
+
+	outcome, err := phase.Run(t.Context())
+
+	require.NoError(t, err)
+	assert.True(t, outcome.HadFindings)
+	assert.Len(t, review.RunCalls(), 2)
+	assert.Zero(t, fingerprints)
+	assert.Empty(t, git.HeadHashCalls())
+}
+
 func TestExternalReviewPhaseTimeoutRetriesNextIteration(t *testing.T) {
 	tests := []struct {
 		name        string
