@@ -150,7 +150,7 @@ loop:
 		}
 		if result.hadFindings {
 			outcome.HadFindings = true
-			if stalemate.Update(result.before, p.git.snapshot()) {
+			if stalemate.Update(result.before, p.snapshot()) {
 				return outcome, nil
 			}
 		}
@@ -238,7 +238,7 @@ func (p *ExternalReviewPhase) runIteration(ctx context.Context, opts externalRev
 		p.showSummary(opts.tool, reviewResult.Output)
 	}
 
-	before := p.snapshotBeforeEval()
+	before := p.snapshot()
 	claudeExecResult, err := p.runClaudeEvaluation(ctx, opts.parent, opts.tool, reviewResult.Output)
 	if err != nil {
 		return externalReviewIterationResult{}, err
@@ -287,7 +287,7 @@ func (p *ExternalReviewPhase) handleExecutorError(loopCtx, parent context.Contex
 	return fmt.Errorf("%s execution: %w", tool, err)
 }
 
-func (p *ExternalReviewPhase) snapshotBeforeEval() gitSnapshot {
+func (p *ExternalReviewPhase) snapshot() gitSnapshot {
 	if p.cfg.ReviewPatience <= 0 {
 		return gitSnapshot{}
 	}
