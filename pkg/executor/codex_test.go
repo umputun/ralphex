@@ -1236,7 +1236,7 @@ func TestCodexExecutor_Run_StderrChatterIgnoredWithoutErrorPrefix(t *testing.T) 
 	// must NOT trigger pattern matches even when it contains the configured pattern
 	// strings — only CLI-error-prefixed lines are scanned. with empty stdout this
 	// test exercises the gate in isolation: removing isCodexErrorLine would make
-	// stderr.limitMatch / stderr.errorMatch fire and the assertion would fail.
+	// stderr.limitLine / stderr.errorLine fire and the assertion would fail.
 	exitErr := errors.New("exit status 1")
 	stderr := "--------\nworkdir: /tmp/test\n--------\n" +
 		"**Reviewing rate limit handling code...**\n" +
@@ -1300,7 +1300,7 @@ func TestCodexExecutor_Run_StderrLimitBeatsStdoutError(t *testing.T) {
 	// stdout matches a configured ErrorPattern, stderr limit must win — otherwise a
 	// real OpenAI quota hit gets downgraded to a non-retryable PatternMatchError and
 	// --wait can never retry. the prefix gate in processStderr already prevents
-	// benign stderr text from firing, so a stderr.limitMatch is trustworthy.
+	// benign stderr text from firing, so a stderr.limitLine is trustworthy.
 	exitErr := errors.New("exit status 1")
 	stderr := "ERROR: You've hit your usage limit\n" // real CLI quota diagnostic
 	stdout := "Authentication failed for user\n"     // partial response with ErrorPattern hit
@@ -2077,4 +2077,73 @@ func TestCodexExecutor_firstRunHeaderEmission(t *testing.T) {
 		// second run emits nothing to stderr display (reasoning comes from the rollout).
 		assert.Empty(t, secondCaptured, "second run has nothing to forward from stderr")
 	})
+}
+
+func TestCodexExecutor_Run_PatternErrorShowsLine(t *testing.T) {
+	// the matched pattern is only a part of what codex says; the error has to carry the whole line
+	const capacity = "ERROR: Selected model is at capacity. Please try a different model."
+	long := "ERROR: " + strings.Repeat("x", 300) + " quota exceeded"
+
+	tests := []struct {
+		name     string
+		stderr   string
+		stdout   string
+		limitPat []string
+		errorPat []string
+		want     string
+	}{
+		{
+			name:     "first of two limits on stderr, evicted from the tail",
+			stderr:   "--------\nmodel: gpt\n--------\n" + capacity + "\nERROR: Selected model is at capacity\n" + strings.Repeat("chatter\n", 10),
+			limitPat: []string{"selected model is at capacity"},
+			want:     `detected limit pattern: "selected model is at capacity": ` + capacity,
+		},
+		{
+			name:     "error on stderr, first of two matching lines",
+			stderr:   "ERROR: authentication failed, log in again\nERROR: authentication failed twice\n",
+			errorPat: []string{"authentication failed"},
+			want:     `detected error pattern: "authentication failed": ERROR: authentication failed, log in again`,
+		},
+		{
+			name:     "first of two limits on stdout, before the one on stderr",
+			stderr:   "ERROR: 429 Too Many Requests on stderr\n",
+			stdout:   "partial answer\n  429 Too Many Requests, retry in 20s\t\r\n429 Too Many Requests again\n",
+			limitPat: []string{"429 Too Many Requests"},
+			want:     `detected limit pattern: "429 Too Many Requests": 429 Too Many Requests, retry in 20s`,
+		},
+		{
+			name:     "error on stdout, before the one on stderr",
+			stderr:   "ERROR: quota exceeded on stderr\n",
+			stdout:   "partial answer\nquota exceeded for org-1",
+			errorPat: []string{"quota exceeded"},
+			want:     `detected error pattern: "quota exceeded": quota exceeded for org-1`,
+		},
+		{
+			name:     "control characters become spaces",
+			stdout:   "50%\rquota exceeded\x1b[0m\tfor org-1\n",
+			errorPat: []string{"quota exceeded"},
+			want:     `detected error pattern: "quota exceeded": 50% quota exceeded [0m for org-1`,
+		},
+		{
+			name:     "long line is truncated",
+			stderr:   long + "\n",
+			limitPat: []string{"quota exceeded"},
+			want:     `detected limit pattern: "quota exceeded": ` + long[:256] + "...",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := &mockCodexRunner{
+				runFunc: func(_ context.Context, _ string, _ ...string) (CodexStreams, func() error, error) {
+					return mockStreams(tc.stderr, tc.stdout), mockWaitError(errors.New("exit status 1")), nil
+				},
+			}
+			e := &CodexExecutor{runner: mock, LimitPatterns: tc.limitPat, ErrorPatterns: tc.errorPat}
+
+			result := e.Run(context.Background(), "analyze code")
+
+			require.EqualError(t, result.Error, tc.want)
+		})
+	}
 }

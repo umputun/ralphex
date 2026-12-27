@@ -501,3 +501,20 @@ func TestCustomExecutor_Run_LimitPattern_ContextCanceled(t *testing.T) {
 	var patternErr *PatternMatchError
 	assert.NotErrorAs(t, result.Error, &patternErr, "should not return PatternMatchError on cancellation")
 }
+
+func TestCustomExecutor_Run_PatternErrorShowsLine(t *testing.T) {
+	mock := &mockCustomRunner{
+		runFunc: func(_ context.Context, _, _ string) (io.Reader, func() error, error) {
+			output := "reviewing\nrate limit: 20 requests left, resets 14:00\ndone\n"
+			return strings.NewReader(output), func() error { return errors.New("exit status 1") }, nil
+		},
+	}
+
+	e := &CustomExecutor{Script: "/path/to/script.sh", runner: mock, LimitPatterns: []string{"rate limit"}}
+	require.EqualError(t, e.Run(context.Background(), "prompt").Error,
+		`detected limit pattern: "rate limit": rate limit: 20 requests left, resets 14:00`)
+
+	e = &CustomExecutor{Script: "/path/to/script.sh", runner: mock, ErrorPatterns: []string{"rate limit"}}
+	require.EqualError(t, e.Run(context.Background(), "prompt").Error,
+		`detected error pattern: "rate limit": rate limit: 20 requests left, resets 14:00`)
+}
