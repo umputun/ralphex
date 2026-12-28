@@ -1,5 +1,85 @@
 # Changelog
 
+## v1.8.0 - 2026-12-27
+
+### New Features
+
+- Read AGENTS.md alongside CLAUDE.md in the default prompts #482 @bondarev
+  Prompt and agent files you customized are kept as they are. Run `/ralphex-update` in Claude Code to merge this and the other prompt changes into them.
+
+### Improved
+
+- Show the output line that matched a limit or error pattern #535 @pacocartones
+- Install Go 1.27.5 in the Go docker image #495 #496 @paskal
+- Document routing Claude Code through an Anthropic-compatible gateway #508 @umputun
+- Document that claude logins kept in the macOS keychain do not persist token refreshes from the container #468 @umputun
+- Skip hashing the working tree after each external review round when review patience is off #538 @umputun
+- Make ClaudeExecutor-only helpers methods #512 @umputun
+- Share the lookup order for renamed plans #472 @umputun
+- Clean up shellcheck diagnostics and run the script test suites in CI #505 @umputun
+- Correct the comment on which paths git quotes #500 @Master-Norna
+- Prove in tests that output resets the claude idle timeout #506 @pacocartones
+- Cover subsecond session and idle timeouts in tests #462 @renanmpimentel
+- Pin the live dashboard's warning and diff stats events in tests #476 @umputun
+- Fix lint issues in the e2e tests #477 @umputun
+- Bump github.com/go-pkgz/notify from 1.5.0 to 1.6.2 #494 #513 @dependabot
+- Bump github.com/tmaxmax/go-sse from 0.11.0 to 0.12.0 #479 @dependabot
+- Bump github.com/charmbracelet/glamour from 1.0.0 to 1.0.1 #493 @dependabot
+- Bump gopkg.in/ini.v1 from 1.67.3 to 1.68.0 #481 @dependabot
+- Bump golang.org/x/term from 0.45.0 to 0.49.0 #458 #463 #478 #510 @dependabot
+- Bump github.com/stretchr/testify from 1.12.0 to 1.12.1 #443 @dependabot
+- Bump github.com/mxschmitt/playwright-go from 0.6201.1 to 0.6401.0 #475 @dependabot
+
+### Fixed
+
+- Stop sending config keys that codex 0.175 rejects, which made every codex run and external codex review fail at start #498 @umputun
+- Strip all Claude Code session variables from child processes, so a run started inside Claude Code does not hang #430 @alekb
+- Strip the same session variables from the custom review script #483 @umputun
+- Tell agents not to quote signal markers, which could end a phase early #467 @umputun
+- Count unchecked tasks that mention `[]`, `[ ]` or `[x]` when deciding whether a plan is complete #484 @Master-Norna #486 @umputun
+- Keep text that starts with a hash, such as an issue number, inside its task #489 @Master-Norna
+- Parse a plan with a line over 64KB #516 @pacocartones
+- Ask again after an invalid answer to a plan question #525 @pacocartones
+- Warn when the finalize step times out #536 @umputun
+- Refuse a run when the branch has the plan only in `completed/` #533 @umputun
+  This also refuses a second run of a finished plan. Use `ralphex --review` on the branch to repeat its reviews.
+- Refuse a worktree run that would report an older plan with the same name as done #532 @pacocartones
+- Refuse a plan that git ignores in worktree mode #527 @umputun
+- Keep finished tasks ticked when a worktree run is retried #529 @pacocartones
+- Keep the worktree when the run left its plan archive uncommitted #534 @pacocartones
+- Archive a plan renamed during the run #528 @umputun
+- Archive a plan that git ignores without reporting a failed commit #526 @pacocartones
+- Name the archived plan correctly in the summary after a rename #531 @pacocartones
+- Correct the worktree warning about the selected plan #530 @umputun
+- Strip only a date prefix from plan names when naming the branch #521 @Branson404
+  A plan such as `2fa-login.md` now runs on branch `2fa-login`, where it was `fa-login` before.
+- Accept plan files with non-ASCII names when checking for uncommitted changes #485 @Master-Norna
+- Report a staged file that differs from the plan only by case as an uncommitted change #515 @Master-Norna
+- Stop reading git warnings as uncommitted changes #522 @pacocartones
+- Let `--init` work when a custom VCS command prints a warning #524 @umputun
+- Keep a stalled dashboard client from blocking the run #487 @Master-Norna
+- Stop publishing live dashboard events twice #474 @Master-Norna
+- Label a dashboard session with its repository, not the progress directory #492 @Master-Norna
+- Show a plan renamed during the run in the dashboard before an archived one #470 @Master-Norna
+- Keep the claude evaluation phase when the dashboard replays progress #471 @Master-Norna
+- Show the same phases in live and replayed dashboards, and replay the first event #473 @umputun
+- Find codex progress output when CODEX_HOME is set #499 @Master-Norna
+- Find codex progress output when the codex home path has special characters #503 @pacocartones
+- Check the codex home before suggesting an AGENTS.md link #504 @pacocartones
+- Skip the AGENTS.md link suggestion when AGENTS.override.md exists #507 @umputun
+- Suggest `claude /status` instead of `claude /usage` for claude errors that are not limits #469 @umputun
+- Warn when pi runs at a different thinking level than requested #511 @umputun
+- Signal completion for every finished plan in the copilot wrapper #518 @umputun
+- Read plan headings, checkboxes and code fences in the copilot wrapper the way ralphex does #490 #520 @umputun
+- Let review patience end an external review in Mercurial repositories #537 @pacocartones
+- Report a failed `hg status` instead of treating the checkout as clean #523 @umputun
+- Count changed lines that start with + or - in Mercurial repositories #517 @pacocartones
+- Count renamed files correctly in Mercurial repositories #519 @umputun
+- Fix watcher tests leaking tailers #459 @LexTalionis88
+- Wait for the watcher to stop in dashboard tests #514 @umputun
+- Recognize a zombie child as gone in process-group tests #502 @umputun
+- Accept older git wording in the worktree tests #501 @umputun
+
 ## v1.7.0 - 2026-09-07
 
 ### New Features
